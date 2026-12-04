@@ -1,23 +1,73 @@
 ##############################################################################
 ## Calculate ozone and PM2.5 exceedance probabilities using Downscaler outputs
-## Note: Script run on NCC/HPCC cluster (atmos), some files too large for PC
+## Run from the repository root:
+##   Rscript excprobs.R test 2022
+##   Rscript excprobs.R bootstrap 2022
+## The test uses up to 10 tracts and 1000 simulations by default.
+## Set EXCPROB_TEST_SIMULATIONS to change the test simulation count.
+## For a long run in csh/tcsh with noclobber:
+##   nohup Rscript excprobs.R test 2022 >&! excprobs_test.log &
 ##############################################################################
-setwd("/work/YODA/users/bwells01/Modeling/Boot/DS/")
-options(stringsAsFactors=FALSE,warn=-1)
-library(data.table); library(RSQLite); library(sf);
+args <- commandArgs(trailingOnly=TRUE)
+if (length(args) < 1 || length(args) > 2 ||
+    !(args[1] %in% c("bootstrap","test","maps"))) {
+  stop("Usage: Rscript excprobs.R bootstrap|test|maps [end-year]")
+}
+stage <- args[1]
+project.dir <- normalizePath(".",winslash="/",mustWork=TRUE)
+if (!file.exists(file.path(project.dir,"updatedb.R")) ||
+    !dir.exists(file.path(project.dir,"www","images"))) {
+  stop("Run this script from the NetAssess2025 repository root.")
+}
+options(stringsAsFactors=FALSE)
+
+download.downscaler <- function(url,path) {
+  old.timeout <- getOption("timeout")
+  on.exit(options(timeout=old.timeout),add=TRUE)
+  options(timeout=max(7200,old.timeout))
+  cat("Downloading",url,"\n"); flush.console()
+  status <- download.file(url,destfile=path,mode="wb",quiet=TRUE)
+  if (is.na(status) || status != 0 || !file.exists(path) ||
+      is.na(file.info(path)$size) || file.info(path)$size == 0) {
+    stop("Download failed or produced an empty file: ",url)
+  }
+}
 
 ## Get year of most recent Downscaler run from EPA website
-download.file(url="https://www.epa.gov/hesc/rsig-related-downloadable-data-files",destfile="temp.txt")
-html.txt <- c(read.table(file="temp.txt",sep="\n")[,1])
-years <- substr(gsub("<ul>","",gsub("\t","",html.txt[grep("(CONUS)",html.txt)])),5,8)
-curr.year <- as.numeric(years[length(years)])
-unlink("temp.txt"); rm(html.txt,years);
+get.latest.year <- function() {
+  page.file <- tempfile()
+  on.exit(unlink(page.file),add=TRUE)
+  download.file("https://www.epa.gov/hesc/rsig-related-downloadable-data-files",
+    destfile=page.file,quiet=TRUE)
+  page <- paste(readLines(page.file,warn=FALSE),collapse=" ")
+  page <- gsub("<[^>]*>"," ",page)
+  page <- gsub("&nbsp;|&#160;"," ",page)
+  candidates <- regmatches(page,gregexpr(
+    "20[0-9]{2}[[:space:][:punct:]]{0,30}\\(CONUS\\)",page,perl=TRUE))[[1]]
+  years <- as.integer(substr(candidates,1,4))
+  years <- years[!is.na(years)]
+  if (!length(years)) stop("Unable to determine the latest Downscaler year; pass an end year.")
+  max(years)
+}
+end.year <- if (length(args) == 2) args[2] else Sys.getenv("EXCPROB_END_YEAR")
+if (nzchar(trimws(end.year))) {
+  if (!grepl("^20[0-9]{2}$",trimws(end.year)) || as.integer(end.year) < 2002) {
+    stop("The end year must be a four-digit year of 2002 or later.")
+  }
+  curr.year <- as.integer(end.year)
+} else {
+  curr.year <- get.latest.year()
+}
 
 ## Download and process daily ozone and PM2.5 outputs from RSIG website
 get.ds.output <- function(year) {
+  old.dir <- getwd()
+  on.exit(setwd(old.dir),add=TRUE)
+  setwd(work.dir)
   base.url <- "https://ofmpub.epa.gov/rsig/rsigserver?data/FAQSD/outputs/"
-  download.file(paste(base.url,year,"_ozone_daily_8hour_maximum.txt.gz",sep=""),
-    destfile=paste("DSoutput_ozone_",year,".txt.gz",sep=""))
+  if (!file.exists(paste("DSoutput_ozone_",year,"_v2.Rdata",sep=""))) {
+  download.downscaler(paste(base.url,year,"_ozone_daily_8hour_maximum.txt.gz",sep=""),
+    path=paste("DSoutput_ozone_",year,".txt.gz",sep=""))
   ozone <- read.csv(gzfile(paste("DSoutput_ozone_",year,".txt.gz",sep="")),
     colClasses=c(rep("character",2),rep("numeric",4)))
   colnames(ozone) <- c("date","fips","lon","lat","pred","stderr")
@@ -30,8 +80,10 @@ get.ds.output <- function(year) {
     as.Date(paste(year,"12-31",sep="-")),1))
   save(list=c("ozone.pred","ozone.stderr"),file=paste("DSoutput_ozone_",year,"_v2.Rdata",sep=""))
   unlink(paste("DSoutput_ozone_",year,".txt.gz",sep=""))
-  download.file(paste(base.url,year,"_pm25_daily_average.txt.gz",sep=""),
-    destfile=paste("DSoutput_PM25_",year,".txt.gz",sep=""))
+  }
+  if (!file.exists(paste("DSoutput_PM25_",year,"_v2.Rdata",sep=""))) {
+  download.downscaler(paste(base.url,year,"_pm25_daily_average.txt.gz",sep=""),
+    path=paste("DSoutput_PM25_",year,".txt.gz",sep=""))
   pm25 <- read.csv(gzfile(paste("DSoutput_PM25_",year,".txt.gz",sep="")),
     colClasses=c(rep("character",2),rep("numeric",4)))
   colnames(pm25) <- c("date","fips","lon","lat","pred","stderr")
@@ -44,19 +96,77 @@ get.ds.output <- function(year) {
     as.Date(paste(year,"12-31",sep="-")),1))
   save(list=c("pm25.pred","pm25.stderr"),file=paste("DSoutput_PM25_",year,"_v2.Rdata",sep=""))
   unlink(paste("DSoutput_PM25_",year,".txt.gz",sep=""))
+  }
 }
-get.ds.output(curr.year)
+
+if (stage %in% c("bootstrap","test")) {
+test.mode <- stage == "test"
+n.simulations <- 1000L
+if (test.mode && nzchar(trimws(Sys.getenv("EXCPROB_TEST_SIMULATIONS")))) {
+  simulation.value <- trimws(Sys.getenv("EXCPROB_TEST_SIMULATIONS"))
+  if (!grepl("^[0-9]+$",simulation.value)) {
+    stop("EXCPROB_TEST_SIMULATIONS must be a positive integer.")
+  }
+  simulation.count <- as.double(simulation.value)
+  if (!is.finite(simulation.count) || simulation.count < 1 ||
+      simulation.count > .Machine$integer.max) {
+    stop("EXCPROB_TEST_SIMULATIONS must be a positive integer no greater than ",
+      .Machine$integer.max,".")
+  }
+  n.simulations <- as.integer(simulation.count)
+}
+work.dir <- trimws(Sys.getenv("EXCPROB_WORK_DIR"))
+if (!nzchar(work.dir)) work.dir <- file.path(project.dir,"data","excprobs_work")
+work.dir <- path.expand(work.dir)
+if (!dir.exists(work.dir) && !dir.create(work.dir,recursive=TRUE,showWarnings=FALSE)) {
+  stop("Unable to create the Downscaler work directory: ",work.dir)
+}
+work.dir <- normalizePath(work.dir,winslash="/",mustWork=TRUE)
+output.dir <- file.path(project.dir,"data")
+if (test.mode) output.dir <- file.path(output.dir,"excprobs_test")
+if (!dir.exists(output.dir) && !dir.create(output.dir,recursive=TRUE,showWarnings=FALSE)) {
+  stop("Unable to create the probability output directory: ",output.dir)
+}
+output.name <- paste0(if (test.mode) "excprob_test_" else "excprob_",
+  curr.year-2,"_",curr.year,
+  if (test.mode && n.simulations != 1000L) paste0("_",n.simulations,"sim") else "",
+  ".Rdata")
+output.file <- file.path(output.dir,output.name)
+checkpoint.file <- sub("\\.Rdata$","_checkpoint.Rdata",output.file)
 
 ## Use bootstrapping to estimate ozone and PM2.5 exceedance probabilities
 ## Note: this part of the script takes several hours to run
 for (y in (curr.year-2):(curr.year)) {
-  load(paste("DSoutput_ozone_",y,"_v2.Rdata",sep=""))
-  load(paste("DSoutput_PM25_",y,"_v2.Rdata",sep=""))
+  get.ds.output(y)
+  cat("Loading Downscaler inputs for",y,"\n"); flush.console()
+  load(file.path(work.dir,paste("DSoutput_ozone_",y,"_v2.Rdata",sep="")))
+  load(file.path(work.dir,paste("DSoutput_PM25_",y,"_v2.Rdata",sep="")))
+  if (y == curr.year-2) {
+    tract.ids <- rownames(ozone.pred)
+    if (test.mode) tract.ids <- head(tract.ids,10L)
+    if (!length(tract.ids)) stop("No tracts were found in Downscaler data.")
+  }
+  for (input.name in c("ozone.pred","ozone.stderr","pm25.pred","pm25.stderr")) {
+    input <- get(input.name)
+    if (!is.matrix(input) || !identical(rownames(input),rownames(ozone.pred)) ||
+        !all(tract.ids %in% rownames(input))) {
+      stop("Tract IDs do not match across years and pollutants: ",input.name," ",y)
+    }
+    if (!test.mode && !identical(tract.ids,rownames(input))) {
+      stop("Tract IDs do not match across years: ",y)
+    }
+  }
+  if (test.mode) {
+    ozone.pred <- ozone.pred[tract.ids,,drop=FALSE]
+    ozone.stderr <- ozone.stderr[tract.ids,,drop=FALSE]
+    pm25.pred <- pm25.pred[tract.ids,,drop=FALSE]
+    pm25.stderr <- pm25.stderr[tract.ids,,drop=FALSE]
+  }
   assign(paste("ozone.pred",y,sep="."),ozone.pred)
   assign(paste("ozone.stderr",y,sep="."),ozone.stderr)
   assign(paste("pm25.pred",y,sep="."),pm25.pred)
   assign(paste("pm25.stderr",y,sep="."),pm25.stderr)
-  rm(ozone.pred,pm25.pred,ozone.stderr,pm25.stderr)
+  rm(ozone.pred,pm25.pred,ozone.stderr,pm25.stderr,input)
   cat(y,"\n"); gc(); 
 }
 ctfips <- eval(parse(text=paste("rownames(ozone.pred.",curr.year,")",sep="")))
@@ -64,17 +174,23 @@ prob.out <- data.frame(CTFIPS=ctfips,ozone_prob=NA,pm25_prob=NA)
 set.seed(8675309)
 for (i in 1:nrow(prob.out)) {
   assign(paste("ozone.boot",(curr.year-2),sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("ozone.pred.",(curr.year-2),"[i,]",sep=""))),
     stderr=eval(parse(text=paste("ozone.stderr.",(curr.year-2),"[i,]",sep="")))))
   assign(paste("ozone.boot",(curr.year-1),sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("ozone.pred.",(curr.year-1),"[i,]",sep=""))),
     stderr=eval(parse(text=paste("ozone.stderr.",(curr.year-1),"[i,]",sep="")))))
   assign(paste("ozone.boot",curr.year,sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("ozone.pred.",curr.year,"[i,]",sep=""))),
     stderr=eval(parse(text=paste("ozone.stderr.",curr.year,"[i,]",sep="")))))
+  if (n.simulations == 1L) {
+    for (y in (curr.year-2):curr.year) {
+      name <- paste("ozone.boot",y,sep=".")
+      assign(name,matrix(get(name),nrow=1))
+    }
+  }
   assign(paste("ozone.max4",(curr.year-2),sep="."),
     apply(eval(parse(text=paste("ozone.boot",(curr.year-2),sep="."))),1,
     function(x) x[order(x,decreasing=TRUE)][4]))
@@ -87,19 +203,25 @@ for (i in 1:nrow(prob.out)) {
   ozone.dv <- (eval(parse(text=paste("ozone.max4",(curr.year-2),sep="."))) + 
     eval(parse(text=paste("ozone.max4",(curr.year-1),sep="."))) + 
     eval(parse(text=paste("ozone.max4",curr.year,sep="."))))/3
-  prob.out$ozone_prob[i] <- sum(ozone.dv >= 71)/1000
+  prob.out$ozone_prob[i] <- sum(ozone.dv >= 71)/n.simulations
   assign(paste("pm25.boot",(curr.year-2),sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("pm25.pred.",(curr.year-2),"[i,]",sep=""))),
     stderr=eval(parse(text=paste("pm25.stderr.",(curr.year-2),"[i,]",sep="")))))
   assign(paste("pm25.boot",(curr.year-1),sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("pm25.pred.",(curr.year-1),"[i,]",sep=""))),
     stderr=eval(parse(text=paste("pm25.stderr.",(curr.year-1),"[i,]",sep="")))))
   assign(paste("pm25.boot",curr.year,sep="."),
-    mapply(function(pred,stderr) pmax(rnorm(1000,pred,stderr),0),
+    mapply(function(pred,stderr) pmax(rnorm(n.simulations,pred,stderr),0),
     pred=eval(parse(text=paste("pm25.pred.",curr.year,"[i,]",sep=""))),
     stderr=eval(parse(text=paste("pm25.stderr.",curr.year,"[i,]",sep="")))))
+  if (n.simulations == 1L) {
+    for (y in (curr.year-2):curr.year) {
+      name <- paste("pm25.boot",y,sep=".")
+      assign(name,matrix(get(name),nrow=1))
+    }
+  }
   ly <- as.numeric(c((curr.year-2):curr.year) %% 4 == 0)
   q <- data.frame(b=rep(c(1,91,182,274),times=3)+rep(ly,each=4),
     e=rep(c(90,181,273,365),times=3)+rep(ly,each=4)); q$b[c(1,5,9)] <- 1;
@@ -130,18 +252,23 @@ for (i in 1:nrow(prob.out)) {
   pm25.daily <- (eval(parse(text=paste("pm25.p98",(curr.year-2),sep="."))) + 
     eval(parse(text=paste("pm25.p98",(curr.year-1),sep="."))) + 
     eval(parse(text=paste("pm25.p98",curr.year,sep="."))))/3
-  prob.out$pm25_prob[i] <- sum(pm25.annual >= 9.05 | pm25.daily >= 35.5)/1000
+  prob.out$pm25_prob[i] <- sum(pm25.annual >= 9.05 | pm25.daily >= 35.5)/n.simulations
   if (i %% 1000 == 0) {
-    save(prob.out,file="temp.Rdata")
+    save(prob.out,file=checkpoint.file)
     cat(i,as.character(round(Sys.time())),"\n") 
   }
 }
-save(prob.out,file=paste("excprob_",(curr.year-2),"_",curr.year,".Rdata",sep=""))
-unlink("temp.Rdata")
+save(prob.out,file=output.file)
+if (file.exists(checkpoint.file)) unlink(checkpoint.file)
+cat("Saved probability data to",output.file,"\n")
+}
 
 ## Download and extract 2020 census tract shapefiles from Census Bureau website - Run on PC
+if (stage == "maps") {
+library(sf)
+library(fields)
 setwd("C:/Users/bwells01/Documents/NetAssess/NetAssess-test/")
-download.file(url="https://www2.census.gov/geo/tiger/cb_2021_us_tract_500k.zip"
+download.file(url="https://www2.census.gov/geo/tiger/cb_2021_us_tract_500k.zip",
   destfile="data/cb_2021_us_tract_500k.zip")
 unzip(zipfile="data/cb_2021_us_tract_500k.zip")
 temp <- st_read(dsn="data",layer="cb_2021_us_tract_500k")
@@ -195,3 +322,4 @@ image(x=c(1:10)-0.5,y=1,z=matrix(c(1:10),10,1),xlim=c(0,10),ylim=c(0,1),zlim=c(0
   axes=FALSE,col=tim.colors(16)[4:13],legend.only=TRUE)
 axis(side=1,at=seq(0,10,2),labels=paste(seq(0,100,20),"%",sep=""))
 box(); dev.off();
+}
