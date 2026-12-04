@@ -1,5 +1,26 @@
+# Local refresh inputs
+/data/
+
+# Local SQLite databases
+*.sqlite
+
 # Primary data file
 netassess.zip
 
 # Local credentials
 .Renviron
+
+# Local files and directories
+local_files/
+
+# Log files
+*.log
+
+# Temporary files
+*temp.Rdata
+
+# Generated trend charts
+/www/images/temp/
+
+# VS Code settings
+.vscode/
