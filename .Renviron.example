@@ -13,6 +13,9 @@ AQS_HELPER_PATH=""
 AQS_userid=""
 AQS_passwd=""
 
+# Map generation only: path to Ben's rmapfuns.r helper.
+RMAP_HELPER_PATH=""
+
 # Optional: use one AQS connection name for every refresh query.
 # Leave unset to keep the original per-query connection names.
 # AQS_DB_NAME="your-connection-name"
@@ -27,3 +30,6 @@ EXCPROB_WORK_DIR=""
 EXCPROB_END_YEAR=""
 # The test defaults to 1000 simulations; uncomment to override.
 # EXCPROB_TEST_SIMULATIONS="500"
+
+# Optional: save maps outside www/images when testing.
+EXCPROB_MAP_OUTPUT_DIR=""
