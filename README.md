@@ -188,21 +188,41 @@ Local deployments will need to request the `netassess.sqlite` data file or refre
 3) Use RStudio's **Publish** button and select the staging Connect server and account.
 
 ### Option 2: Deploy to staging with `deploy.R`
-This script is for staging only. It still needs to be updated for the
-`netassess.sqlite` app; its current packaging logic refers to files and
-settings from an older app. Configure staging credentials in your local
+This script packages the app and `netassess.sqlite` in a temporary directory
+and deploys them to Posit Connect. It does not change the files in your
+checkout. Configure the staging server and credentials in your local
 `.Renviron` file (or in the deployment environment):
 
 ```text
+CONNECT_STAGING_SERVER=https://your-staging-server
 CONNECT_STAGING_ACCOUNT=your_account
 CONNECT_STAGING_API_KEY=your_api_key
 ```
 
-The current script uses a hard-coded staging server URL, not
-`CONNECT_STAGING_SERVER`.
+Run `Rscript deploy.R` from the repository root. Check the URL carefully:
+the script requires a server URL but does not verify that it is staging.
+It reads `~/.Renviron` first and the project `.Renviron` second; blank project
+entries override home and shell settings.
 `CONNECT_STAGING_ACCOUNT` defaults to `dmap`, and the API key can be omitted
 if `rsconnect` is already configured for that staging server and account.
-The script creates a branch-specific app name prefixed with `ee_dvcalc_staging_`.
+The app name is `netassess2025_staging_` followed by the branch name.
+Branch names must contain only letters, numbers, underscores, and hyphens,
+and the complete app name must be no more than 64 characters. A deployment
+updates the existing staging app with that name. This new prefix will not
+update an app deployed under the older prefix.
+
+The bundle includes the app scripts, database, and `www/` assets; it excludes
+local settings and generated trend charts. Make sure `www/data/sites.geojson`
+is consistent with the database before deploying.
+
+To check the deployment packaging without deploying, run this command from the
+repository root:
+
+```sh
+Rscript --vanilla tests/test_staging_deployment.R
+```
+
+The packaging test uses temporary files and does not contact Posit Connect.
 
 ## Public deployment
 `deploy.R` does not deploy to the public server. Public deployment must use a separate, explicitly reviewed workflow; confirm the target, app name, data source, and hosted credentials with the developer before publishing public content.
