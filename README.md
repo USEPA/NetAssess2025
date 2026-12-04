@@ -41,8 +41,8 @@ file, then fill in the settings needed for your task. Do not commit credentials.
 The refresh requires `NETASSESS_WORKDIR`, `AQS_HELPER_PATH`, `AQS_userid`,
 and `AQS_passwd`. The helper `get_aqs_data.r` is not included;
 request it and its package requirements from the author. The refresh also
-requires data.table, DBI, plyr, RSQLite, sf, shapefiles, sp, and the retired
-`rgeos` package. Replacing `rgeos` is a separate proposed change.
+requires data.table, DBI, plyr, RSQLite, sf, and shapefiles. The county
+geography assignments use `sf`; the retired `rgeos` package is not required.
 
 The refresh reads `~/.Renviron` first and the project `.Renviron` second.
 Project entries, including blank entries, override home and shell settings.
@@ -64,6 +64,27 @@ specified by `EXCPROB_DATA_DIR`. Back up `netassess.sqlite` and
 `www/data/sites.geojson` first: the refresh replaces database tables and
 regenerates the map data. It can reuse `temp.Rdata` query results; use an
 existing checkpoint only for the same refresh.
+
+The county table now uses the `cbsa` and `csa` column names expected by the app.
+The previous refresh code wrote these as `cbsa_name` and `csa_name`.
+
+To test the geography assignments without running a refresh, run:
+
+```sh
+Rscript --vanilla tests/test_refresh_geography.R
+```
+
+The test checks how the script handles separate boundary pieces, holes, and
+overlapping areas. To also compare every county with a saved database, pass
+its path:
+
+```sh
+Rscript --vanilla tests/test_refresh_geography.R /path/to/netassess.sqlite
+```
+
+The database is read only; the test does not change it or connect to AQS.
+Use a saved database with county, CBSA, and CSA boundaries from the same
+Census year as the refresh. Differences stop the test with the county codes.
 
 ## Probability calculations and tests
 

@@ -68,7 +68,7 @@ get.refresh.data <- function(sql,dbname) {
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
 library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf);
-library(shapefiles); library(sp); library(rgeos)
+library(shapefiles)
 if (!dir.exists("data") && !dir.create("data")) {
   stop("Unable to create the data directory in NETASSESS_WORKDIR.")
 }
@@ -137,28 +137,51 @@ states <- merge(states,temp,by="code")[,c(1:3,5,4)]
 dbWriteTable(db,name="states",value=states,row.names=FALSE,overwrite=TRUE)
 
 ## Add CBSA/CSA assignments to counties table
-counties <- dbGetQuery(db,"SELECT * FROM counties")
-poly <- sapply(counties$geometry,function(x) eval(parse(text=x)))
-cty.shp <- SpatialPolygonsDataFrame(Sr=SpatialPolygons(Srl=mapply(function(poly,id) {
-      Polygons(srl=lapply(poly,function(x) Polygon(x[,c("lng","lat")])),ID=id) },
-      poly=poly,id=counties$code)),data=as.data.frame(counties[,1:3]),match.ID="code")
-cbsas <- dbGetQuery(db,"SELECT * FROM cbsas")
-poly <- sapply(cbsas$geometry,function(x) eval(parse(text=x)))
-cbsa.shp <- SpatialPolygonsDataFrame(Sr=SpatialPolygons(Srl=mapply(function(poly,id) {
-      Polygons(srl=lapply(poly,function(x) Polygon(x[,c("lng","lat")])),ID=id) },
-      poly=poly,id=cbsas$code)),data=as.data.frame(cbsas[,1:3]),match.ID="code")
-temp <- gWithin(cty.shp,cbsa.shp,byid=TRUE)
-cbsa.ind <- apply(temp,2,function(x) ifelse(length(which(x)) == 0,NA,which(x)))
-counties$cbsa_name <- sapply(cbsa.ind,function(x) ifelse(is.na(x),"",cbsas$name[x]))
-csas <- dbGetQuery(db,"SELECT * FROM csas")
-poly <- sapply(csas$geometry,function(x) eval(parse(text=x)))
-csa.shp <- SpatialPolygonsDataFrame(Sr=SpatialPolygons(Srl=mapply(function(poly,id) {
-      Polygons(srl=lapply(poly,function(x) Polygon(x[,c("lng","lat")])),ID=id) },
-      poly=poly,id=csas$code)),data=as.data.frame(csas[,1:3]),match.ID="code")
-temp <- gWithin(cty.shp,csa.shp,byid=TRUE)
-csa.ind <- apply(temp,2,function(x) ifelse(length(which(x)) == 0,NA,which(x)))
-counties$csa_name <- sapply(csa.ind,function(x) ifelse(is.na(x),"",csas$name[x]))
-counties <- counties[,c(1,2,4,5,3)]
+read.area.geometry <- function(areas) {
+  shapes <- lapply(areas$geometry,function(text) {
+    rings <- lapply(eval(parse(text=text)),function(x) x[,c("lng","lat"),drop=FALSE])
+    ## Use flat coordinates for containment, as the previous geography code did.
+    ring.shapes <- st_sfc(lapply(rings,function(x) st_polygon(list(x))))
+    containers <- st_within(ring.shapes)
+    containers <- lapply(seq_along(containers),function(i) setdiff(containers[[i]],i))
+    depth <- lengths(containers)
+    ## Separate outer boundaries from holes, including islands inside holes.
+    shells <- which(depth %% 2 == 0)
+    polygons <- lapply(shells,function(i) {
+      holes <- which(vapply(seq_along(rings),function(j) {
+        depth[j] == depth[i]+1 && i %in% containers[[j]]
+      },logical(1)))
+      c(list(rings[[i]]),rings[holes])
+    })
+    st_multipolygon(polygons)
+  })
+  shapes <- st_sfc(shapes)
+  valid <- st_is_valid(shapes)
+  invalid <- which(is.na(valid) | !valid)
+  if (length(invalid) > 0) {
+    stop("Invalid area geometry for codes: ",paste(areas$code[invalid],collapse=", "),
+      ". Review the source geometry; no automatic repairs were applied.")
+  }
+  shapes
+}
+assign.county.areas <- function(counties,cbsas,csas) {
+  county.geometry <- read.area.geometry(counties)
+  match.names <- function(areas,label) {
+    matches <- st_within(county.geometry,read.area.geometry(areas))
+    ambiguous <- which(lengths(matches) > 1)
+    if (length(ambiguous) > 0) {
+      stop("Multiple ",label," matches for county codes: ",
+        paste(counties$code[ambiguous],collapse=", "))
+    }
+    vapply(matches,function(i) if (length(i) == 0) "" else areas$name[i],character(1))
+  }
+  ## The app expects the county area columns to be named cbsa and csa.
+  counties$cbsa <- match.names(cbsas,"CBSA")
+  counties$csa <- match.names(csas,"CSA")
+  counties[,c("code","name","cbsa","csa","geometry")]
+}
+counties <- assign.county.areas(dbGetQuery(db,"SELECT * FROM counties"),
+  dbGetQuery(db,"SELECT * FROM cbsas"),dbGetQuery(db,"SELECT * FROM csas"))
 dbWriteTable(db,name="counties",value=counties,row.names=FALSE,overwrite=TRUE)
 
 #######################################################################################
