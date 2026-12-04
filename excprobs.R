@@ -3,8 +3,10 @@
 ## Run from the repository root:
 ##   Rscript excprobs.R test 2022
 ##   Rscript excprobs.R bootstrap 2022
+##   Rscript excprobs.R maps 2022
 ## The test uses up to 10 tracts and 1000 simulations by default.
 ## Set EXCPROB_TEST_SIMULATIONS to change the test simulation count.
+## Maps need RMAP_HELPER_PATH; EXCPROB_MAP_OUTPUT_DIR keeps test maps separate.
 ## For a long run in csh/tcsh with noclobber:
 ##   nohup Rscript excprobs.R test 2022 >&! excprobs_test.log &
 ##############################################################################
@@ -21,7 +23,7 @@ if (!file.exists(file.path(project.dir,"updatedb.R")) ||
 }
 options(stringsAsFactors=FALSE)
 
-download.downscaler <- function(url,path) {
+download.input <- function(url,path) {
   old.timeout <- getOption("timeout")
   on.exit(options(timeout=old.timeout),add=TRUE)
   options(timeout=max(7200,old.timeout))
@@ -66,7 +68,7 @@ get.ds.output <- function(year) {
   setwd(work.dir)
   base.url <- "https://ofmpub.epa.gov/rsig/rsigserver?data/FAQSD/outputs/"
   if (!file.exists(paste("DSoutput_ozone_",year,"_v2.Rdata",sep=""))) {
-  download.downscaler(paste(base.url,year,"_ozone_daily_8hour_maximum.txt.gz",sep=""),
+  download.input(paste(base.url,year,"_ozone_daily_8hour_maximum.txt.gz",sep=""),
     path=paste("DSoutput_ozone_",year,".txt.gz",sep=""))
   ozone <- read.csv(gzfile(paste("DSoutput_ozone_",year,".txt.gz",sep="")),
     colClasses=c(rep("character",2),rep("numeric",4)))
@@ -82,7 +84,7 @@ get.ds.output <- function(year) {
   unlink(paste("DSoutput_ozone_",year,".txt.gz",sep=""))
   }
   if (!file.exists(paste("DSoutput_PM25_",year,"_v2.Rdata",sep=""))) {
-  download.downscaler(paste(base.url,year,"_pm25_daily_average.txt.gz",sep=""),
+  download.input(paste(base.url,year,"_pm25_daily_average.txt.gz",sep=""),
     path=paste("DSoutput_PM25_",year,".txt.gz",sep=""))
   pm25 <- read.csv(gzfile(paste("DSoutput_PM25_",year,".txt.gz",sep="")),
     colClasses=c(rep("character",2),rep("numeric",4)))
@@ -263,28 +265,60 @@ if (file.exists(checkpoint.file)) unlink(checkpoint.file)
 cat("Saved probability data to",output.file,"\n")
 }
 
-## Download and extract 2020 census tract shapefiles from Census Bureau website - Run on PC
+## Draw maps using Ben's helper and the saved probability file.
 if (stage == "maps") {
 library(sf)
 library(fields)
-setwd("C:/Users/bwells01/Documents/NetAssess/NetAssess-test/")
-download.file(url="https://www2.census.gov/geo/tiger/cb_2021_us_tract_500k.zip",
-  destfile="data/cb_2021_us_tract_500k.zip")
-unzip(zipfile="data/cb_2021_us_tract_500k.zip")
-temp <- st_read(dsn="data",layer="cb_2021_us_tract_500k")
+helper.path <- trimws(Sys.getenv("RMAP_HELPER_PATH"))
+if (!nzchar(helper.path)) stop("Set RMAP_HELPER_PATH to Ben's rmapfuns.r file.")
+helper.path <- path.expand(helper.path)
+if (!file.exists(helper.path) || dir.exists(helper.path) || file.access(helper.path,4) != 0) {
+  stop("RMAP_HELPER_PATH must point to a readable rmapfuns.r file.")
+}
+source(helper.path)
+if (!exists("assign.colors",mode="function") || !exists("add.layer",mode="function")) {
+  stop("The map helper must provide assign.colors() and add.layer().")
+}
+prob.dir <- trimws(Sys.getenv("EXCPROB_DATA_DIR"))
+if (!nzchar(prob.dir)) prob.dir <- file.path(project.dir,"data")
+prob.file <- file.path(path.expand(prob.dir),paste0("excprob_",curr.year-2,"_",curr.year,".Rdata"))
+if (!file.exists(prob.file) || dir.exists(prob.file) || file.access(prob.file,4) != 0) {
+  stop("Missing or unreadable probability file: ",prob.file)
+}
+output.dir <- trimws(Sys.getenv("EXCPROB_MAP_OUTPUT_DIR"))
+if (!nzchar(output.dir)) output.dir <- file.path(project.dir,"www","images")
+output.dir <- path.expand(output.dir)
+if (!dir.exists(output.dir) && !dir.create(output.dir,recursive=TRUE,showWarnings=FALSE)) {
+  stop("Unable to create the map output directory: ",output.dir)
+}
+
+## Reuse the downloaded Census boundaries when they are already available.
+shape.name <- "cb_2021_us_tract_500k"
+shape.dir <- file.path(project.dir,"data",shape.name)
+shape.zip <- file.path(project.dir,"data",paste0(shape.name,".zip"))
+shape.files <- file.path(shape.dir,paste0(shape.name,c(".shp",".shx",".dbf")))
+if (!all(file.exists(shape.files))) {
+  if (!dir.exists(shape.dir) && !dir.create(shape.dir,recursive=TRUE,showWarnings=FALSE)) {
+    stop("Unable to create the Census boundary directory: ",shape.dir)
+  }
+  if (!file.exists(shape.zip)) {
+    download.input(paste0("https://www2.census.gov/geo/tiger/GENZ2021/shp/",
+      shape.name,".zip"),shape.zip)
+  }
+  unzip(shape.zip,exdir=shape.dir)
+  if (!all(file.exists(shape.files))) stop("Unable to extract Census boundaries from: ",shape.zip)
+}
+temp <- st_read(dsn=shape.dir,layer=shape.name)
 coord <- subset(as.data.frame(st_coordinates(temp)),L1 == 1)
 tract.shape <- data.frame(fips=temp$GEOID[coord$L3],id=coord$L2,lon=coord$X,lat=coord$Y)
 tract.shape <- tract.shape[order(tract.shape$fips,tract.shape$id),]
 coord <- sf_project(pts=tract.shape[,c("lon","lat")],from=st_crs(4269),
   to="+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0")
 tract.shape$X <- coord[,1]; tract.shape$Y <- coord[,2];
-save(tract.shape,file="data/census_tract_shape_2020.Rdata")
+save(tract.shape,file=file.path(project.dir,"data","census_tract_shape_2020.Rdata"))
 
 ## Generate ozone and PM2.5 exceedance probability maps for the network assessment app overlays
-## Download exceedance probabilities to the data subfolder on PC before running this section
-source("C:/Users/bwells01/Documents/Census/shape2020/rmapfuns.r")
-load("data/census_tract_shape_2020.Rdata")
-load(paste("data/excprob_",(curr.year-2),"_",curr.year,".Rdata",sep=""))
+load(prob.file)
 conus.tracts <- subset(tract.shape,fips %in% prob.out$CTFIPS)
 tracts <- split(conus.tracts,conus.tracts$fips)
 ozone.col <- assign.colors(prob.out$ozone_prob,range=c(0,1),palette=tim.colors(16)[4:13])
@@ -292,7 +326,7 @@ pm25.col <- assign.colors(prob.out$pm25_prob,range=c(0,1),palette=tim.colors(16)
 ctfips <- names(tracts)
 
 ## Ozone exceedance probability map
-png(file="www/images/ozone_prob.png",width=10000,height=5000,bg="transparent")
+png(file=file.path(output.dir,"ozone_prob.png"),width=10000,height=5000,bg="transparent")
 par(mar=c(0,0,0,0))
 plot(x=NULL,y=NULL,type='n',axes=FALSE,xaxs='i',xlab="",xlim=range(conus.tracts$X),
   yaxs='i',ylab="",ylim=range(conus.tracts$Y),main="")
@@ -304,7 +338,7 @@ for (i in 1:length(tracts)) {
 dev.off()
 
 ## PM2.5 exceedance probability map
-png(file="www/images/pm25_prob.png",width=10000,height=5000,bg="transparent")
+png(file=file.path(output.dir,"pm25_prob.png"),width=10000,height=5000,bg="transparent")
 par(mar=c(0,0,0,0))
 plot(x=NULL,y=NULL,type='n',axes=FALSE,xaxs='i',xlab="",xlim=range(conus.tracts$X),
   yaxs='i',ylab="",ylim=range(conus.tracts$Y),main="")
@@ -316,10 +350,11 @@ for (i in 1:length(tracts)) {
 dev.off()
 
 ## Create the probability bar for the app legend
-png(file="www/images/probLegend.png",width=350,height=70)
+png(file=file.path(output.dir,"probLegend.png"),width=350,height=70)
 par(mar=c(2.5,1.5,0.5,1.5),cex.axis=1.5,cex.lab=1.5)
 image(x=c(1:10)-0.5,y=1,z=matrix(c(1:10),10,1),xlim=c(0,10),ylim=c(0,1),zlim=c(0,10),
-  axes=FALSE,col=tim.colors(16)[4:13],legend.only=TRUE)
+  axes=FALSE,col=tim.colors(16)[4:13])
 axis(side=1,at=seq(0,10,2),labels=paste(seq(0,100,20),"%",sep=""))
 box(); dev.off();
+cat("Saved probability maps to",output.dir,"\n")
 }

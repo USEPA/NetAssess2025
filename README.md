@@ -140,10 +140,36 @@ Rscript --vanilla tests/test_refresh_settings.R
 
 That check uses generated inputs in a temporary directory.
 
-Map generation is separate from this change. `Rscript excprobs.R maps 2022`
-still uses the original hard-coded Windows paths and external `rmapfuns.r`
-helper; it is not portable without adapting those paths. The original mapping
-code and its alignment are not validated by the probability test.
+### Generate probability maps
+
+The `maps` stage uses Ben Wells's external `rmapfuns.r` helper, which is not
+included in the repository. Request it and its package requirements from Ben.
+Then set its path in the project `.Renviron`:
+
+```text
+RMAP_HELPER_PATH="/path/to/rmapfuns.r"
+```
+
+The stage requires `sf`, `fields`, and a saved probability file. For example,
+the command below reads `excprob_2020_2022.Rdata` from `EXCPROB_DATA_DIR`, or
+from `data/` if that setting is blank. It does not rerun the probability
+calculation. It reuses the 2021 Census tract boundaries in `data/` or downloads
+them if needed.
+
+From the repository root, run:
+
+```sh
+Rscript excprobs.R maps 2022
+```
+
+This writes `ozone_prob.png`, `pm25_prob.png`, and `probLegend.png` to
+`www/images/`, replacing any existing files with those names. To test without
+replacing the app's maps, set `EXCPROB_MAP_OUTPUT_DIR` in `.Renviron` to a
+separate directory first. The map stage also writes
+`data/census_tract_shape_2020.Rdata`.
+
+The probability test does not check map generation or alignment. Before
+using newly generated images in the app, check that they align with the map.
 
 ## How to get this application running locally
 1. Clone this repository to your local machine.
