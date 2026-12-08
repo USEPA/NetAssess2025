@@ -13,7 +13,10 @@ netAssess.shinyBindings.customAnchor = new Shiny.InputBinding();
       $(el).trigger("anchorupdate");
     },
     subscribe: function(el, callback) {
-      $(el).on("anchorupdate", callback)
+      // Tell Shiny to send the new value immediately, not the jQuery event.
+      $(el).on("anchorupdate", function() {
+        callback(false);
+      })
     },
     unsubscribe: function(el) {
       $(el).off("anchorupdate")
