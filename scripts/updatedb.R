@@ -1,7 +1,7 @@
 #################################################################
 ## Update SQL database for the monitoring network assessment tool
 ## Author: Ben Wells, Statistician, US EPA/OAQPS
-## Updated: November 12, 2026
+## Updated: December 10, 2026
 #################################################################
 ## Configure paths and credentials in the environment or a local .Renviron.
 for (env.file in c(path.expand("~/.Renviron"),".Renviron")) {
@@ -10,83 +10,50 @@ for (env.file in c(path.expand("~/.Renviron"),".Renviron")) {
     stop("Unable to read environment settings from: ",env.file)
   }
 }
-required.env <- c("NETASSESS_WORKDIR","AQS_HELPER_PATH","AQS_userid","AQS_passwd")
+aqs.dbname <- trimws(Sys.getenv("AQS_DBNAME"))
+required.env <- c("AQS_USERID","AQS_PASSWD","NETASSESS_DIR")
 missing.env <- required.env[!nzchar(trimws(Sys.getenv(required.env)))]
 if (length(missing.env)) {
   stop("Set these environment variables before running the refresh: ",
     paste(missing.env,collapse=", "))
 }
-work.dir <- path.expand(Sys.getenv("NETASSESS_WORKDIR"))
-helper.path <- path.expand(Sys.getenv("AQS_HELPER_PATH"))
-aqs.db.name <- trimws(Sys.getenv("AQS_DB_NAME"))
-if (!dir.exists(work.dir) || !file.exists(file.path(work.dir,"updatedb.R")) ||
-    !dir.exists(file.path(work.dir,"www","data"))) {
-  stop("NETASSESS_WORKDIR must point to a NetAssess2025 repository checkout.")
+work.dir <- path.expand(Sys.getenv("NETASSESS_DIR"))
+db.file <- file.path(work.dir,"netassess.sqlite")
+if (!dir.exists(work.dir) || any(!file.exists(file.path(work.dir,c("excprobs.r","updatedb.r")))) ||
+    any(!dir.exists(file.path(work.dir,c("scripts","www"))))) {
+       stop("NETASSESS_DIR must point to a NetAssess2025 repository checkout.")
 }
-if (!file.exists(helper.path) || dir.exists(helper.path) || file.access(helper.path,4) != 0) {
-  stop("AQS_HELPER_PATH must point to a readable get_aqs_data.r file.")
-}
-work.dir <- normalizePath(work.dir,winslash="/",mustWork=TRUE)
-if (file.access(work.dir,2) != 0 || file.access(file.path(work.dir,"www","data"),2) != 0) {
-  stop("NETASSESS_WORKDIR and its www/data directory must be writable.")
-}
-data.dir <- file.path(work.dir,"data")
-if (file.exists(data.dir) && (!dir.exists(data.dir) || file.access(data.dir,2) != 0)) {
-  stop("The data directory in NETASSESS_WORKDIR must be writable.")
-}
-excprob.dir <- trimws(Sys.getenv("EXCPROB_DATA_DIR"))
-if (nzchar(excprob.dir)) {
-  excprob.dir <- path.expand(excprob.dir)
-  if (!dir.exists(excprob.dir) || file.access(excprob.dir,4) != 0) {
-    stop("EXCPROB_DATA_DIR must point to a readable directory.")
-  }
-  excprob.dir <- normalizePath(excprob.dir,winslash="/",mustWork=TRUE)
-} else {
-  excprob.dir <- data.dir
-}
-excprob.path <- file.path(excprob.dir,"excprob_2020_2022.Rdata")
-if (!file.exists(excprob.path) || dir.exists(excprob.path) || file.access(excprob.path,4) != 0) {
-  stop("Missing or unreadable exceedance probability file: ",excprob.path)
-}
-db.path <- file.path(work.dir,"netassess.sqlite")
-if (file.exists(db.path) && (dir.exists(db.path) || file.access(db.path,2) != 0)) {
-  stop("netassess.sqlite in NETASSESS_WORKDIR must be writable.")
-}
-source(helper.path)
-if (!exists("get.aqs.data",mode="function")) {
-  stop("The configured AQS helper did not provide get.aqs.data().")
-}
-get.refresh.data <- function(sql,dbname) {
-  if (nzchar(aqs.db.name)) {
-    get.aqs.data(sql,dbname=aqs.db.name)
-  } else if (missing(dbname)) {
-    get.aqs.data(sql)
-  } else {
-    get.aqs.data(sql,dbname=dbname)
-  }
+if (!file.exists(db.file) || file.access(db.file,2) != 0) {
+  stop("netassess.sqlite in NETASSESS_DIR must be writable.")
 }
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
-library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf);
-library(shapefiles)
-if (!dir.exists("data") && !dir.create("data")) {
-  stop("Unable to create the data directory in NETASSESS_WORKDIR.")
-}
+source(file.path(work.dir,"scripts/get_aqs_data.r"))
+library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf); library(shapefiles)
 db <- dbConnect(SQLite(),dbname="netassess.sqlite") ## Connect to SQLite database
+data.dir <- file.path(work.dir,"data")
+if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) != 0) {
+  stop("Unable to access or create the data directory in NETASSESS_DIR.")
+}
 
 ###########################################################################
 ## Step 1: Update Geography Tables using latest available Census data
 ## type = one of "nation", "state", "county", "cbsa", or "csa"
 ## year = year of shapefile publication - for latest year available, check
 ##   https://www.census.gov/geo/maps-data/data/tiger-cart-boundary.html
+## rm.shp = delete Census data files upon completion? (default: FALSE)
 ###########################################################################
-update.geo <- function(type,year) {
+update.geo <- function(type,year,rm.shp=FALSE) {
+  ## Download shapefile from Census Bureau website
   base.url <- paste("https://www2.census.gov/geo/tiger/GENZ",year,"/shp",sep="")
   file.name <- paste("cb_",year,"_us_",type,"_5m.zip",sep="")
-  if (!file.exists(paste("data",file.name,sep="/"))) {
+  if (!file.exists(file.path(data.dir,file.name))) {
     download.file(url=paste(base.url,file.name,sep="/"),
-      destfile=paste("data",file.name,sep="/"),quiet=TRUE)
-    unzip(zipfile=paste("data",file.name,sep="/"),exdir="data")
+      destfile=file.path(data.dir,file.name),quiet=TRUE)
+  }
+  ## Unzip Census shapefile
+  if (!file.exists(file.path(data.dir,gsub(".zip",".shp",file.name)))) {
+    unzip(zipfile=file.path(data.dir,file.name),exdir=data.dir)
   }
   shp.data <- read.shapefile(paste("data",gsub(".zip","",file.name),sep="/"))
   dbf <- as.data.frame(shp.data$dbf$dbf)
@@ -129,7 +96,7 @@ update.geo(type="csa",year=2021)
 
 ## Add EPA regions to states table
 states <- dbGetQuery(db,"SELECT * FROM states")
-temp <- get.refresh.data("SELECT state_code AS code,
+temp <- get.aqs.data("SELECT state_code AS code,
                              TO_NUMBER(epar_epa_region_code,'99') AS epa_region 
                         FROM states
                        WHERE state_code NOT IN ('80','CC')")
@@ -162,7 +129,7 @@ read.area.geometry <- function(areas) {
     stop("Invalid area geometry for codes: ",paste(areas$code[invalid],collapse=", "),
       ". Review the source geometry; no automatic repairs were applied.")
   }
-  shapes
+  return(shapes)
 }
 assign.county.areas <- function(counties,cbsas,csas) {
   county.geometry <- read.area.geometry(counties)
@@ -178,7 +145,7 @@ assign.county.areas <- function(counties,cbsas,csas) {
   ## The app expects the county area columns to be named cbsa and csa.
   counties$cbsa <- match.names(cbsas,"CBSA")
   counties$csa <- match.names(csas,"CSA")
-  counties[,c("code","name","cbsa","csa","geometry")]
+  return(counties[,c("code","name","cbsa","csa","geometry")])
 }
 counties <- assign.county.areas(dbGetQuery(db,"SELECT * FROM counties"),
   dbGetQuery(db,"SELECT * FROM cbsas"),dbGetQuery(db,"SELECT * FROM csas"))
@@ -195,12 +162,12 @@ dbWriteTable(db,name="counties",value=counties,row.names=FALSE,overwrite=TRUE)
 ## c) Run below code to read, merge, and write the tract-level data to the database
 ########################################################################################
 update.population <- function(geo.file,pop.file,prob.file) {
-  t <- read.delim(paste("data",geo.file,sep="/"),header=TRUE,
+  t <- read.delim(file.path(data.dir,geo.file),header=TRUE,
     colClasses=c(rep("character",2),rep("numeric",6)))
   geo <- data.frame(CTFIPS=t$GEOID,latitude=round(t$INTPTLAT,6),
     longitude=round(t$INTPTLONG,6),area_km=t$ALAND/1e6)
-  h <- unlist(read.csv(paste("data",pop.file,sep="/"),nrow=1))
-  t <- read.csv(paste("data",pop.file,sep="/"),header=FALSE,skip=2,colClasses="character")
+  h <- unlist(read.csv(file.path(data.dir,pop.file),nrow=1))
+  t <- read.csv(file.path(data.dir,pop.file),header=FALSE,skip=2,colClasses="character")
   col.rm <- union(grep("Percent",h),grep("Annotation",h))
   h <- h[-col.rm]; t <- t[,-col.rm]; n <- nchar(t[1,1]);
   pop <- data.frame(CTFIPS=substr(t[,1],n-10,n),total=as.integer(t[,3]),male=as.integer(t[,27]),
@@ -213,13 +180,17 @@ update.population <- function(geo.file,pop.file,prob.file) {
     age_45_49=as.integer(t[,13]),age_50_54=as.integer(t[,14]),age_55_59=as.integer(t[,15]),
     age_60_64=as.integer(t[,16]),age_65_69=as.integer(t[,17]),age_70_74=as.integer(t[,18]),
     age_75_79=as.integer(t[,19]),age_80_84=as.integer(t[,20]),age_85_up=as.integer(t[,21]))
-  load(prob.file)
-  tracts <- merge(geo,merge(pop,prob.out,by="CTFIPS",all=TRUE),by="CTFIPS",all=TRUE)
+    tracts <- merge(geo,pop,by="CTFIPS",all=TRUE)
+  ## If Exceedance probabilities file exists, merge it in
+  if (file.exists(file.path(data.dir,prob.file))) {
+    load(file.path(data.dir,prob.file))
+    tracts <- merge(tracts,prob.out,by="CTFIPS",all=TRUE)
+  }
   dbWriteTable(db,name="tracts",value=tracts,row.names=FALSE,overwrite=TRUE)
 }
 update.population(geo.file="2021_Gaz_tracts_national.txt",
   pop.file="DECENNIALDP2020.DP1-Data.csv",
-  prob.file=excprob.path)
+  prob.file="excprob_2020_2022.Rdata")
 
 #########################################################################
 ## Step 3: Retrieve data from AQS to update the remaining database tables
@@ -228,7 +199,7 @@ update.population(geo.file="2021_Gaz_tracts_national.txt",
 
 ## Table 'standards' - AQS parameter code/pollutant standards info
 download.file(url="https://aqs.epa.gov/aqsweb/documents/codetables/pollutant_standards.csv",
-  destfile=paste("data","pollutant_standards.csv",sep="/"),quiet=TRUE)
+  destfile=file.path(data.dir,"pollutant_standards.csv"),quiet=TRUE)
 t <- read.csv("data/pollutant_standards.csv")
 t <- t[order(t$Pollutant.Standard.ID),]
 naaqs <- data.frame(ps_id=t$Pollutant.Standard.ID,
@@ -253,7 +224,7 @@ dbWriteTable(db,name="standards",value=naaqs,row.names=FALSE,overwrite=TRUE)
 ## Table 'monitors' - get all active AQS monitors for most recent data year
 par <- unlist(dbGetQuery(db,"SELECT DISTINCT parameter_code FROM standards"))
 year <- as.numeric(substr(Sys.Date(),1,4)) - ifelse(as.numeric(substr(Sys.Date(),6,7)) > 4,1,2)
-monitors <- get.refresh.data(paste("
+monitors <- get.aqs.data(paste("
 SELECT monitors.mo_id AS mo_id,
        sites.si_id AS key,
        monitors.pa_parameter_code AS parameter_code,
@@ -281,7 +252,7 @@ dbWriteTable(db,name="monitors",value=monitors,row.names=FALSE,overwrite=TRUE)
 
 ## Table 'sites' - Site location information and pollutants monitored
 naaqs <- dbGetQuery(db,"SELECT * FROM standards")
-sites <- subset(get.refresh.data("
+sites <- subset(get.aqs.data("
 SELECT sites.si_id AS key,
        sites.state_code || sites.county_code || sites.site_id AS site_id,
        COALESCE(sites.local_site_name,' ') AS site_name,
@@ -336,7 +307,7 @@ for (p in curr.psid) {
     site_daily_values="ds.sample_day")
   value.col <- switch(ds.table,daily_summaries="ds.daily_max_sample_value",
     site_daily_values="ds.daily_value")
-  temp[[i]] <- get.refresh.data(paste("
+  temp[[i]] <- get.aqs.data(paste("
   SELECT '",poll,"' AS pollutant, 
          si.si_id AS key,",
          ifelse(ds.table == "daily_summaries","ds.mo_mo_id AS mo_id,",""),"
@@ -392,7 +363,7 @@ for (p in curr.psid) {
   ans.table <- switch(poll,co="annual_summaries",lead="lead_site_annual_summaries",
     no2="annual_summaries",ozone="ozone_linked_site_annual",pm10="site_annual_summaries",
     pm25="site_annual_summaries",so2="annual_summaries")
-  temp[[i]] <- get.refresh.data(paste("
+  temp[[i]] <- get.aqs.data(paste("
   SELECT '",poll,"' AS pollutant,
          ans.pollutant_standard_id AS ps_id, 
          si.si_id AS key, ",
@@ -471,13 +442,14 @@ dv.valid <- sapply(polls,function(x) switch(x,co1="'Y'",co8="'Y'",lead="dv_valid
 np <- length(polls); ny <- length(years);
 dvs <- vector("list",np); names(dvs) <- polls;
 ## Queries can take a long time, load previously completed queries
-if (file.exists("temp.Rdata")) { load("temp.Rdata") }
+temp.file <- file.path(data.dir,"temp.Rdata")
+if (file.exists(temp.file)) { load(temp.file) }
 
 for (p in curr.psid) {
   if (p == 12) { next } ## Skip PM10 for now
   i <- match(p,curr.psid)
   if (length(dvs[[i]]) > 0) { next } ## Skip if data already loaded above
-  dvs[[i]] <- get.refresh.data(paste("
+  dvs[[i]] <- get.aqs.data(paste("
     SELECT '",polls[i],"' AS pollutant,
            si_id AS key,",
            ifelse(grepl("co",polls[i])," poc AS poc,",""),"
@@ -502,14 +474,14 @@ for (p in curr.psid) {
   dvs[[i]]$year <- as.integer(dvs[[i]]$year)
   dvs[[i]]$value <- as.numeric(dvs[[i]]$value)
   ## Save queries that have completed
-  save(dvs,file="temp.Rdata")
+  save(dvs,file=temp.file)
   cat(p,view.name[i],as.character(round(Sys.time())),"\n")
 }
 dvs$co1 <- ddply(dvs$co1,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])
 dvs$co8 <- ddply(dvs$co8,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])
 
 ## PM10 design concentrations
-dvs$pm10 <- get.refresh.data(paste("
+dvs$pm10 <- get.aqs.data(paste("
   SELECT 'pm10' AS pollutant,
          dc.si_id AS key,
          dc.poc AS poc,
@@ -538,6 +510,7 @@ dvs$pm10 <- ddply(dvs$pm10,c("pollutant","key","year"),summarize,
 
 dvs <- subset(as.data.frame(rbindlist(dvs)),key %in% sites$key)
 dbWriteTable(db,name="dvs",value=dvs,row.names=FALSE,overwrite=TRUE)
+unlink(temp.file)
 
 ## Create JSON object for existing sites
 createSites <- function() {
@@ -580,6 +553,5 @@ createSites <- function() {
 }
 createSites()
 
-## Optional: remove the data directory and its contents after the refresh.
-#unlink("data",recursive=TRUE,force=TRUE)
+## Disconnect from the netassess.sqlite database
 dbDisconnect(db)
