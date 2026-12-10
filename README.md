@@ -13,11 +13,11 @@ Latest Update: December 10, 2026
 
 ## Description
 
-The NetAssess2025 app is meant to assist State, Local and Tribal air monitoring agencies with the 5-year Ambient Air Monitoring Network Assessments as required by 40 CFR §58.10(d). The tool provides several data analysis options, including adding and removing sites from the air monitoring network, estimating the population served by each monitor, calculating correlation between monitors, estimating monitor removal bias, and probability of NAAQS exceedances based on data fusion products.
+The NetAssess2025 app is meant to assist State, Local and Tribal air monitoring agencies with the 5-year Ambient Air Monitoring Network Assessments as required by 40 CFR §58.10(d). The tool provides several data analysis options, including adding and removing sites from the air monitoring network, estimating the population served by each monitor, calculating correlation between monitors, estimating monitor removal bias, and probability of NAAQS exceedances.
 
 ## Repository contents
 
-This repository contains the source code and other files for the NetAssess2025 R shiny app. The app data is contained in an RSQLite database, which is not provided in this repository as it is too large, but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The data refresh script used to update the app is included in this repository for developers, but it requires direct SQL access to the AQS database. Individual file contents are listed below.
+This repository contains the source code and other files for the NetAssess2025 R shiny app. The app data is contained in a file called `netassess.sqlite, which is not provided in this repository as it is too large, but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The refresh script used to update `netassess.sqlite` is included in this repository for developers, but it requires direct SQL access to the AQS database. Individual file contents are listed below.
 1. `global.r` - Loads dependencies and sets global environment variables used in the NetAssess2025 app.
 2. `server.r` - R shiny server-side functions that control how data processing is handled in the app.
 3. `deploy.R` - Deployment script for Posit Connect deployments to the staging server only.
@@ -35,23 +35,17 @@ This repository contains the source code and other files for the NetAssess2025 R
 
 ## Requirements and credentials needed
 
-The app requires the R packages data.table, deldir, plyr, reshape2, RSQLite, sf, stringr, and shiny; deploy.R additionally requires rsconnect and Git.
+The app requires the R packages data.table, deldir, plyr, reshape2, RSQLite, sf, stringr, and shiny; deploy.R additionally requires rsconnect and Git. To run the app, request `netassess.sqlite` from the author and place it in the repository root. The app does not need AQS credentials. To run the developer scripts, copy `.Renviron.example` to `.Renviron` without overwriting an existing file, then fill in the settings needed for your task. Do not commit credentials.
 
-To run the app, request `netassess.sqlite` from the author and place it in the repository root. The app does not need AQS credentials. To run the developer scripts, copy `.Renviron.example` to `.Renviron` without overwriting an existing file, then fill in the settings needed for your task. Do not commit credentials.
+The data refresh requires `NETASSESS_DIR`, `AQS_USERID`, and `AQS_PASSWD`. The `scripts\get_aqs_data.r` helper script is included for access to AQS tables, provided that the AQS Oracle database client connection has been set up. The refresh also requires data.table, DBI, plyr, RSQLite, sf, and shapefiles. The data refresh reads `~/.Renviron` first and the project `.Renviron` second. Project entries, including blank entries, override home and shell settings. Remove a blank project entry if you want to use the value from home.
 
-The refresh requires `NETASSESS_WORKDIR`, `AQS_USERID`, and `AQS_PASSWD`. The helper `get_aqs_data.r` is not included; request it and its package requirements from the author. The refresh also requires data.table, DBI, plyr, RSQLite, sf, and shapefiles.
-
-The refresh reads `~/.Renviron` first and the project `.Renviron` second. Project entries, including blank entries, override home and shell settings. Remove a blank project entry if you want to use the value from home.
-
-`AQS_DBNAME` is optional. Leave it unset or blank to keep the original connections: some queries use the helper's operating-system-specific default, daily and annual queries use `aqsprod`, and design-value queries use `aqsprod.world`. To use one connection name for all refresh queries, set `AQS_DBNAME` to that name. Ask the database administrator or app author which name works in your environment; the names may not be interchangeable. This setting does not change the app's local SQLite database.
+The environment variable `AQS_DBNAME` is optional. Leave it unset or blank to keep the default AQS connection. To use a different connection, set `AQS_DBNAME` to the AQS database connection name in your local `tsnames.ora file. This setting does not change the app's local SQLite database.
 
 ## How to refresh the supporting data
 
-The data file `netassess.sqlite` is not available in this repository but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The script `updatedb.R` can also be used to create this file. The script primarily retrieves AQS data and stores it in database tables, but it also pulls from some U.S. Census Bureau datasets, which must be downloaded manually. Download instructions are contained in the `updatedb.R` script.
+The data file `netassess.sqlite` is not available in this repository but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The script `updatedb.R` can also be used to create this file. The script primarily retrieves AQS data and stores it in database tables, but it also pulls from some U.S. Census Bureau datasets, some of which must be downloaded manually. Download instructions are contained in the `updatedb.R` script.
 
-The refresh expects `excprob_2020_2022.Rdata` in the `data/` subfolder. Back up `netassess.sqlite` and `www/data/sites.geojson` first: the refresh replaces database tables and regenerates the map data. It can reuse `temp.Rdata` query results for design values; use an existing checkpoint only for the same refresh.
-
-The county table now uses the `cbsa` and `csa` column names expected by the app. The previous refresh code wrote these as `cbsa_name` and `csa_name`. To test the geography assignments without running a refresh, run:
+The refresh expects `excprob_2020_2022.Rdata` in the `data/` subfolder. Back up `netassess.sqlite` and `www/data/sites.geojson` first: the refresh replaces database tables and regenerates the map layers. It can reuse `temp.Rdata` query results for design values; use an existing checkpoint only for the same refresh. The county table now uses the `cbsa` and `csa` column names expected by the app. The previous refresh code wrote these as `cbsa_name` and `csa_name`. To test the geography assignments without running a refresh, run:
 
 ```sh
 Rscript --vanilla tests/test_refresh_geography.R
