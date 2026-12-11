@@ -17,6 +17,9 @@ stage <- args[1]
 work.dir <- Sys.getenv("NETASSESS_DIR")
 data.dir <- file.path(work.dir,"data")
 setwd(work.dir)
+if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) != 0) {
+  stop("Unable to access or create the data directory in NETASSESS_DIR.")
+}
 
 ## Get year of most recent Downscaler run from EPA website
 get.latest.year <- function() {

@@ -47,13 +47,15 @@ The environment variable `AQS_DBNAME` is optional. Leave it unset or blank to us
 
 The app uses ozone and PM2.5 exceedance probabilities for Census tracts. The probability script uses EPA Downscaler data and simulations to calculate those probabilities and saves them in an `.Rdata` file. It can also use that file to create the map images shown in the app.
 
-You do not need to run the probability script just to use an existing app database and its map images. If you are refreshing the database and want to include probabilities, you can ask Ben for an existing `excprob_2020_2022.Rdata` file or calculate it yourself as described below. Place the file in `data/` before running the database refresh. The probability calculation does not update the database; the refresh script does that separately. The map images are also generated separately from the saved probability file.
+You do not need to run the probability script just to use an existing app database and its map images. To refresh the database, you need a full `excprob_2020_2022.Rdata` file: ask Ben for one or calculate it yourself as described below. Place the file in `data/` before running the database refresh. The test calculation covers only 10 tracts and cannot be used for the refresh. The probability calculation does not update the database; the refresh script does that separately. The map images are also generated separately from the saved probability file.
+
+Before changing the database, the refresh checks that the file has the required columns and more than 10 tracts. This rejects the standard test output, but does not verify that the file covers every tract.
 
 The current database refresh looks specifically for `excprob_2020_2022.Rdata`. A calculation for a different three-year period produces a different filename and will not automatically be included in the refresh. The app's probability map legend also labels the period as 2020-2022.
 
 ### Calculate probabilities
 
-Set `NETASSESS_DIR` to the repository root before running the probability script. Run `scripts/excprobs.R` from the repository root. The year you provide is the last year in a three-year period: for example, 2022 means 2020-2022. If you omit the year, the script checks the EPA RSIG website for the latest available year.
+Set `NETASSESS_DIR` to the repository root before running the probability script. Run `scripts/excprobs.R` from the repository root. The script creates `data/` if it does not exist. The year you provide is the last year in a three-year period: for example, 2022 means 2020-2022. If you omit the year, the script checks the EPA RSIG website for the latest available year.
 
 Test mode calculates results for the first 10 tracts, using 1,000 simulations. It writes `excprobs_test/excprob_2020_2022.Rdata` under `NETASSESS_DIR`. Running the same test again replaces that file. The `boot` mode calculates results for all tracts, also using 1,000 simulations:
 
@@ -113,7 +115,7 @@ Before refreshing, download and extract these two Census files into `data/`. The
 
 Create the `data/` folder first if it does not exist. The refresh downloads other Census boundary files as needed.
 
-Set the three required environment variables described above. Make sure `netassess.sqlite` is in the repository root (`NETASSESS_DIR`) and is writable. If you want the refreshed database to include exceedance probabilities, place `excprob_2020_2022.Rdata` in `data/`. Make backup copies of `netassess.sqlite` and `www/data/sites.geojson` before you start. The refresh replaces database tables and map files.
+Set the three required environment variables described above. Make sure `netassess.sqlite` is in the repository root (`NETASSESS_DIR`) and is writable. Place the full `excprob_2020_2022.Rdata` probability file in `data/` before refreshing; the app's area-served calculation needs these probabilities. Make backup copies of `netassess.sqlite` and `www/data/sites.geojson` before you start. The refresh replaces database tables and map files.
 
 During the refresh, the script saves completed design-value queries in `data/temp.Rdata`. If the refresh stops before finishing, it can reuse this file when you rerun the same refresh and skip queries it already completed. You do not need to create this file yourself. Remove it before starting a different refresh.
 

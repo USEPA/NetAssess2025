@@ -5,6 +5,40 @@
 ##   DSoutput_ozone_<year>.Rdata and DSoutput_PM25_<year>.Rdata for 2020-2022
 local({
   repo <- normalizePath(".",winslash="/",mustWork=TRUE)
+  scratch <- tempfile("netassess-probability-setup-")
+  dir.create(scratch)
+  old.dir <- getwd()
+  old.work.dir <- Sys.getenv("NETASSESS_DIR",unset=NA_character_)
+  old.options <- options(c("stringsAsFactors","timeout"))
+  on.exit({
+    setwd(old.dir)
+    if (is.na(old.work.dir)) Sys.unsetenv("NETASSESS_DIR")
+    else Sys.setenv(NETASSESS_DIR=old.work.dir)
+    options(old.options)
+    unlink(scratch,recursive=TRUE)
+  },add=TRUE)
+  Sys.setenv(NETASSESS_DIR=scratch)
+  setup <- new.env(parent=globalenv())
+  setup$commandArgs <- function(trailingOnly) c("test","2022")
+  expressions <- parse(file.path(repo,"scripts","excprobs.R"))
+  eval(expressions[1:8],envir=setup)
+  stopifnot(dir.exists(file.path(scratch,"data")))
+  eval(expressions[1:8],envir=setup)
+  blocked <- file.path(scratch,"blocked")
+  dir.create(blocked)
+  file.create(file.path(blocked,"data"))
+  Sys.setenv(NETASSESS_DIR=blocked)
+  failure <- suppressWarnings(tryCatch({
+    eval(expressions[1:8],envir=setup)
+    NULL
+  },error=function(e) conditionMessage(e)))
+  stopifnot(!is.null(failure),
+    grepl("Unable to access or create the data directory",failure,fixed=TRUE))
+  cat("Probability data directory setup passed.\n")
+})
+
+local({
+  repo <- normalizePath(".",winslash="/",mustWork=TRUE)
   reference.dir <- trimws(Sys.getenv("EXCPROB_REFERENCE_DIR"))
   if (!nzchar(reference.dir)) {
     cat("Reference probability test skipped: EXCPROB_REFERENCE_DIR is not set.\n")
