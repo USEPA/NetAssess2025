@@ -21,10 +21,10 @@ local({
       "data/input.txt", "tests/test.R", "www/.Renviron")) {
     writeLines("test", file.path(app, file))
   }
-  writeLines('CONNECT_STAGING_SERVER="https://home.invalid"',
+  writeLines('CONNECT_SERVER="https://home.invalid"',
     file.path(scratch, "home", ".Renviron"))
-  writeLines(c('CONNECT_STAGING_SERVER="https://project.invalid"',
-    'CONNECT_STAGING_ACCOUNT="test-account"', 'CONNECT_STAGING_API_KEY="test-key"'),
+  writeLines(c('CONNECT_SERVER="https://project.invalid"',
+    'CONNECT_ACCOUNT="test-account"', 'CONNECT_API_KEY="test-key"'),
     file.path(app, ".Renviron"))
   Sys.setenv(HOME = file.path(scratch, "home"))
   setwd(app)
@@ -76,10 +76,10 @@ local({
     !dir.exists(calls$dir))
 
   ## A blank project URL must stop deployment even when the home URL is set.
-  writeLines('CONNECT_STAGING_SERVER=""', file.path(app, ".Renviron"))
+  writeLines('CONNECT_SERVER=""', file.path(app, ".Renviron"))
   calls$server <- NULL
   failure <- tryCatch({ source("deploy.R"); NULL }, error = function(e) conditionMessage(e))
-  stopifnot(!is.null(failure), grepl("Set CONNECT_STAGING_SERVER", failure, fixed = TRUE),
+  stopifnot(!is.null(failure), grepl("Set CONNECT_SERVER", failure, fixed = TRUE),
     is.null(calls$server))
 
   ## A missing database must stop deployment before contacting the server.

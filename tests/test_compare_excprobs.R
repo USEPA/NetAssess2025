@@ -1,7 +1,7 @@
 ##############################################################################
 ## Compare saved test probabilities with a full run, matching by tract ID.
 ## Run from the repository root:
-##   Rscript compare_excprobs.R data/excprobs_test/excprob_test_2020_2022.Rdata \
+##   Rscript tests/test_compare_excprobs.R excprobs_test/excprob_2020_2022.Rdata \
 ##     /path/to/reference/excprob_2020_2022.Rdata
 ## Differences are test minus full, in probability units (not percentages).
 ##############################################################################

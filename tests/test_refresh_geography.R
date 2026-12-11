@@ -3,7 +3,7 @@
 ## The database is read only; this test does not run the refresh or contact AQS.
 local({
   library(sf)
-  source.expressions <- parse("updatedb.R")
+  source.expressions <- parse("scripts/updatedb.R")
   for (name in c("read.area.geometry","assign.county.areas")) {
     definition <- Filter(function(x) is.call(x) && identical(x[[1]],as.name("<-")) &&
       identical(x[[2]],as.name(name)),source.expressions)

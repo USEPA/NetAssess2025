@@ -4,58 +4,92 @@ local({
   scratch <- tempfile("netassess-refresh-settings-")
   dir.create(scratch)
   old.dir <- getwd()
-  on.exit({ setwd(old.dir); unlink(scratch,recursive=TRUE) },add=TRUE)
-  dir.create(file.path(scratch,"home"))
-  dir.create(file.path(scratch,"www","data"),recursive=TRUE)
-  dir.create(file.path(scratch,"inputs"))
-  stopifnot(file.copy(file.path(repo,"updatedb.R"),file.path(scratch,"updatedb.R")))
-  helper <- file.path(scratch,"helper.R")
-  writeLines('get.aqs.data <- function(sql,dbname) if (missing(dbname)) "helper default" else dbname',helper)
-  probability.file <- file.path(scratch,"inputs","excprob_2020_2022.Rdata")
-  file.create(probability.file)
-  Sys.setenv(HOME=file.path(scratch,"home"))
-  writeLines(c(
-    paste0('NETASSESS_WORKDIR="',scratch,'"'),
-    paste0('AQS_HELPER_PATH="',helper,'"'),
-    'AQS_userid="test-user"', 'AQS_passwd="test-password"',
-    'AQS_DB_NAME="home-db"',
-    paste0('EXCPROB_DATA_DIR="',file.path(scratch,"inputs"),'"')
-  ),file.path(scratch,"home",".Renviron"))
-  writeLines('AQS_DB_NAME="project-db"',file.path(scratch,".Renviron"))
+  old.home <- Sys.getenv("HOME",unset=NA_character_)
+  old.dbname <- Sys.getenv("AQS_DBNAME",unset=NA_character_)
+  on.exit({
+    setwd(old.dir)
+    if (is.na(old.home)) Sys.unsetenv("HOME") else Sys.setenv(HOME=old.home)
+    if (is.na(old.dbname)) Sys.unsetenv("AQS_DBNAME") else Sys.setenv(AQS_DBNAME=old.dbname)
+    unlink(scratch,recursive=TRUE)
+  },add=TRUE)
+
+  home <- file.path(scratch,"home")
+  dir.create(home)
+  Sys.setenv(HOME=home)
+  writeLines('AQS_DBNAME="home-db"',file.path(home,".Renviron"))
+  writeLines('AQS_DBNAME="project-db"',file.path(scratch,".Renviron"))
   setwd(scratch)
 
-  ## Evaluate only the preflight, before libraries, database writes, or downloads.
-  expressions <- parse("updatedb.R")
-  preflight <- expressions[1:22]
-  eval(preflight,envir=.GlobalEnv)
-  stopifnot(identical(aqs.db.name,"project-db"),
-    identical(excprob.path,probability.file),
-    identical(get.refresh.data("query"),"project-db"),
-    identical(get.refresh.data("query",dbname="aqsprod"),"project-db"),
-    identical(get.refresh.data("query",dbname="aqsprod.world"),"project-db"))
+  expressions <- parse(file.path(repo,"scripts","updatedb.R"))
+  settings.expressions <- expressions[1:2]
+  settings <- new.env(parent=globalenv())
+  read.dbname <- function() {
+    eval(settings.expressions,envir=settings)
+    settings$aqs.dbname
+  }
 
-  writeLines('AQS_DB_NAME=""',file.path(scratch,".Renviron"))
-  eval(preflight,envir=.GlobalEnv)
-  stopifnot(identical(aqs.db.name,""),
-    identical(get.refresh.data("query"),"helper default"),
-    identical(get.refresh.data("query",dbname="aqsprod"),"aqsprod"),
-    identical(get.refresh.data("query",dbname="aqsprod.world"),"aqsprod.world"))
+  stopifnot(identical(read.dbname(),"project-db"))
+  writeLines('AQS_DBNAME=""',file.path(scratch,".Renviron"))
+  stopifnot(identical(read.dbname(),""))
+  unlink(file.path(scratch,".Renviron"))
+  stopifnot(identical(read.dbname(),"home-db"))
 
-  home.file <- file.path(scratch,"home",".Renviron")
-  writeLines(readLines(home.file)[!grepl("^AQS_DB_NAME=",readLines(home.file))],home.file)
-  writeLines(character(),file.path(scratch,".Renviron"))
-  Sys.unsetenv("AQS_DB_NAME")
-  eval(preflight,envir=.GlobalEnv)
-  stopifnot(identical(get.refresh.data("query"),"helper default"),
-    identical(get.refresh.data("query",dbname="aqsprod"),"aqsprod"),
-    identical(get.refresh.data("query",dbname="aqsprod.world"),"aqsprod.world"))
-
-  unlink(probability.file)
-  failure <- tryCatch({
-    eval(preflight,envir=.GlobalEnv)
+  helper <- new.env(parent=globalenv())
+  helper$dir.exists <- function(path) identical(path,"/home/")
+  helper$require <- function(...) TRUE
+  helper$dbDriver <- function(...) NULL
+  helper$dbConnect <- function(driver,username,password,dbname) {
+    helper$connected.dbname <- dbname
     NULL
-  },error=function(e) conditionMessage(e))
-  stopifnot(!is.null(failure),
-    grepl("Missing or unreadable exceedance probability file",failure,fixed=TRUE))
+  }
+  helper$dbGetQuery <- function(...) data.frame(result=1)
+  helper$dbDisconnect <- function(...) NULL
+  sys.source(file.path(repo,"scripts","get_aqs_data.R"),envir=helper)
+  Sys.setenv(AQS_DBNAME="custom-db")
+  helper$get.aqs.data("query",dbname="aqsprod",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"custom-db"))
+  Sys.setenv(AQS_DBNAME="")
+  helper$get.aqs.data("query",dbname="aqsprod",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"aqsprod"))
+  helper$get.aqs.data("query",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"aqsprod.ncceastdb02"))
+
+  checkout <- file.path(scratch,"checkout")
+  dir.create(checkout)
+  dir.create(file.path(checkout,"scripts"))
+  dir.create(file.path(checkout,"www"))
+  stopifnot(file.copy(file.path(repo,"scripts","updatedb.R"),
+    file.path(checkout,"scripts")))
+  file.create(file.path(checkout,"scripts","excprobs.R"))
+  writeLines('stop("REFRESH_PREFLIGHT_PASSED")',
+    file.path(checkout,"scripts","get_aqs_data.R"))
+  writeLines("database before refresh",file.path(checkout,"netassess.sqlite"))
+  writeLines(c(paste0('NETASSESS_DIR="',checkout,'"'),
+    'AQS_USER="test-user"', 'AQS_PASSWORD="test-password"'),
+    file.path(checkout,".Renviron"))
+  setwd(checkout)
+  run.refresh <- function() {
+    result <- suppressWarnings(system2(file.path(R.home("bin"),"Rscript"),
+      c("--vanilla",shQuote(file.path(checkout,"scripts","updatedb.R"))),
+      stdout=TRUE,stderr=TRUE))
+    stopifnot(!is.null(attr(result,"status")),attr(result,"status") != 0,
+      identical(readLines(file.path(checkout,"netassess.sqlite")),"database before refresh"))
+    paste(result,collapse="\n")
+  }
+  stopifnot(grepl("Missing or unreadable probability file",run.refresh(),fixed=TRUE))
+  dir.create(file.path(checkout,"data"))
+  prob.file <- file.path(checkout,"data","excprob_2020_2022.Rdata")
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:10),ozone_prob=0,pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob="invalid",pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0,pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("REFRESH_PREFLIGHT_PASSED",run.refresh(),fixed=TRUE))
   cat("Refresh settings tests passed.\n")
 })
