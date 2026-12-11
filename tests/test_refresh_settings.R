@@ -33,5 +33,25 @@ local({
   stopifnot(identical(read.dbname(),""))
   unlink(file.path(scratch,".Renviron"))
   stopifnot(identical(read.dbname(),"home-db"))
+
+  helper <- new.env(parent=globalenv())
+  helper$dir.exists <- function(path) identical(path,"/home/")
+  helper$require <- function(...) TRUE
+  helper$dbDriver <- function(...) NULL
+  helper$dbConnect <- function(driver,username,password,dbname) {
+    helper$connected.dbname <- dbname
+    NULL
+  }
+  helper$dbGetQuery <- function(...) data.frame(result=1)
+  helper$dbDisconnect <- function(...) NULL
+  sys.source(file.path(repo,"scripts","get_aqs_data.R"),envir=helper)
+  Sys.setenv(AQS_DBNAME="custom-db")
+  helper$get.aqs.data("query",dbname="aqsprod",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"custom-db"))
+  Sys.setenv(AQS_DBNAME="")
+  helper$get.aqs.data("query",dbname="aqsprod",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"aqsprod"))
+  helper$get.aqs.data("query",userid="test",passwd="test")
+  stopifnot(identical(helper$connected.dbname,"aqsprod.ncceastdb02"))
   cat("Refresh settings tests passed.\n")
 })

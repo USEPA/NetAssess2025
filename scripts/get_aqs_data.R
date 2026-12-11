@@ -9,6 +9,8 @@ get.aqs.data <- function(sql,dbname,userid,passwd) {
     if (missing(dbname)) { dbname <- "aqsprod.ncceastdb02" }
     package <- "ROracle"
   }
+  configured.dbname <- trimws(Sys.getenv("AQS_DBNAME"))
+  if (nzchar(configured.dbname)) { dbname <- configured.dbname }
   if (package == "ROracle") {
     require(ROracle)
     driver <- dbDriver("Oracle")

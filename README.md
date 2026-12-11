@@ -17,7 +17,7 @@ The NetAssess2025 app is meant to assist State, Local and Tribal air monitoring 
 
 ## Repository contents
 
-This repository contains the source code and other files for the NetAssess2025 R shiny app. The app data is contained in a file called `netassess.sqlite, which is not provided in this repository as it is too large, but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The refresh script used to update `netassess.sqlite` is included in this repository for developers, but it requires direct SQL access to the AQS database. Individual file contents are listed below.
+This repository contains the source code and other files for the NetAssess2025 R shiny app. The app data is contained in a file called `netassess.sqlite`, which is not provided in this repository as it is too large, but can be obtained by contacting the app author at Wells.Benjamin@epa.gov. The refresh script used to update `netassess.sqlite` is included in this repository for developers, but it requires direct SQL access to the AQS database. Individual file contents are listed below.
 1. `global.r` - Loads dependencies and sets global environment variables used in the NetAssess2025 app.
 2. `server.r` - R shiny server-side functions that control how data processing is handled in the app.
 3. `deploy.R` - Deployment script for Posit Connect deployments to the staging server only.
@@ -41,7 +41,66 @@ To refresh the data, set `NETASSESS_DIR`, `AQS_USER`, and `AQS_PASSWORD`. Set `N
 
 The refresh reads `~/.Renviron` first, then the project's `.Renviron` file. Project settings take precedence, even when a project setting is blank. Remove a blank project setting if you want to use the value from `~/.Renviron`.
 
-The environment variable `AQS_DBNAME` is optional. Leave it unset or blank to keep the default AQS connection. To use a different connection, set `AQS_DBNAME` to the AQS database connection name in your local `tsnames.ora file. This setting does not change the app's local SQLite database.
+The environment variable `AQS_DBNAME` is optional. Leave it unset or blank to use the script's default AQS connections. To use one connection for all refresh queries, set `AQS_DBNAME` to an AQS database connection name configured in your local `tnsnames.ora` file. This setting does not change the app's local SQLite database.
+
+## How to refresh exceedance probability layers
+
+The app uses ozone and PM2.5 exceedance probabilities for Census tracts. The probability script uses EPA Downscaler data and simulations to calculate those probabilities and saves them in an `.Rdata` file. It can also use that file to create the map images shown in the app.
+
+You do not need to run the probability script just to use an existing app database and its map images. If you are refreshing the database and want to include probabilities, you can ask Ben for an existing `excprob_2020_2022.Rdata` file or calculate it yourself as described below. Place the file in `data/` before running the database refresh. The probability calculation does not update the database; the refresh script does that separately. The map images are also generated separately from the saved probability file.
+
+The current database refresh looks specifically for `excprob_2020_2022.Rdata`. A calculation for a different three-year period produces a different filename and will not automatically be included in the refresh. The app's probability map legend also labels the period as 2020-2022.
+
+### Calculate probabilities
+
+Set `NETASSESS_DIR` to the repository root before running the probability script. Run `scripts/excprobs.R` from the repository root. The year you provide is the last year in a three-year period: for example, 2022 means 2020-2022. If you omit the year, the script checks the EPA RSIG website for the latest available year.
+
+Test mode calculates results for the first 10 tracts, using 1,000 simulations. It writes `excprobs_test/excprob_2020_2022.Rdata` under `NETASSESS_DIR`. Running the same test again replaces that file. The `boot` mode calculates results for all tracts, also using 1,000 simulations:
+
+```sh
+Rscript scripts/excprobs.R test 2022
+Rscript scripts/excprobs.R boot 2022
+```
+
+The full calculation can take hours. For a 2022 end year, it writes `data/excprob_2020_2022.Rdata` and saves a temporary checkpoint every 1,000 tracts. It removes the checkpoint when the calculation finishes successfully.
+
+The script caches Downscaler inputs in `data/` as `DSoutput_ozone_<year>.Rdata` and `DSoutput_PM25_<year>.Rdata`. It downloads any missing inputs. Downloads can take time and use substantial memory, even in test mode. Test mode reads each full input file before selecting the 10 test tracts.
+
+### Optional: Test probability calculations
+
+To compare a test result with a saved full result, replace the example reference path with the path to your file:
+
+```sh
+Rscript tests/test_compare_excprobs.R excprobs_test/excprob_2020_2022.Rdata /path/to/excprob_2020_2022.Rdata
+```
+
+The comparison matches results by tract ID and reports which values match. For an exact match, use the same inputs, years, and simulation count as the full result.
+
+To run the optional end-to-end test, set `EXCPROB_REFERENCE_DIR` to a folder containing the saved `excprob_2020_2022.Rdata` file and the six matching Downscaler input files for 2020, 2021, and 2022:
+
+```sh
+Rscript tests/test_probability_workflow.R
+```
+
+The test compares 10 tracts using 1,000 simulations. It stops if files are missing or results differ. It copies the inputs to a temporary folder, does not download them, and leaves the saved files and app database unchanged. It may take time and memory because it reads the full input files. If `EXCPROB_REFERENCE_DIR` is blank or unset, the test skips the comparison. To check environment-setting precedence without connecting to AQS, run:
+
+```sh
+Rscript --vanilla tests/test_refresh_settings.R
+```
+
+That check uses temporary settings files and does not connect to AQS.
+
+### Generate probability maps
+
+The `maps` stage uses [`scripts/rmapfuns.R`](scripts/rmapfuns.R). It needs the R packages `sf` and `fields`, plus a saved probability file. It does not recalculate probabilities. For example, with 2022 as the end year, it reads `data/excprob_2020_2022.Rdata`. It reuses the 2021 Census tract boundaries in `data/`, or downloads them if they are missing.
+
+With `NETASSESS_DIR` set, run this command from the repository root:
+
+```sh
+Rscript scripts/excprobs.R maps 2022
+```
+
+The script writes `ozone_prob.png`, `pm25_prob.png`, and `probLegend.png` to `www/images/`, replacing files with the same names. It also downloads 2021 Census tract boundaries and saves the processed data as `data/census_tract_shape_2020.Rdata`. The filename says `2020`, but the boundary data comes from 2021. The probability test does not check the maps. Check that new images line up with the app map before using them.
 
 ## How to refresh the supporting data
 
@@ -66,68 +125,23 @@ Run the refresh from the repository root:
 Rscript scripts/updatedb.R
 ```
 
-To check the geography assignments without refreshing the database, run:
+### Optional: Test county geography assignments
+
+The refresh assigns counties to metropolitan and combined statistical areas (CBSAs and CSAs), which the app uses for geographic information. If you are changing the refresh code, you can run this test to check that it handles tricky boundary shapes and rejects ambiguous or invalid areas. The test uses example shapes; it does not check every real county.
 
 ```sh
 Rscript --vanilla tests/test_refresh_geography.R
 ```
 
-The test checks separate boundary pieces, holes, overlaps, and invalid shapes. To compare assignments for every county with a saved database, add its path:
+To check whether the current refresh code would produce the same county assignments as a saved database, add that database's path:
 
 ```sh
 Rscript --vanilla tests/test_refresh_geography.R /path/to/netassess.sqlite
 ```
 
-The test opens the saved database in read-only mode and does not connect to AQS. Use a database with county, CBSA, and CSA boundaries from the same Census year as the refresh. If assignments differ, the test reports the affected county codes.
+The test recalculates assignments using the boundaries stored in that database, then compares them with the assignments saved there. This can help identify unexpected changes in the refresh code. Use a saved database with county, CBSA, and CSA boundaries from the same Census year as the refresh. If assignments differ, the test reports the affected county codes; investigate the differences rather than assuming either result is correct. The test does not compare two databases or verify that the Census boundaries are current.
 
-## Probability calculations and tests
-
-Set `NETASSESS_DIR` to the repository root before running the probability script. Run `scripts/excprobs.R` from the repository root. The year you provide is the last year in a three-year period: for example, 2022 means 2020-2022. If you omit the year, the script checks the EPA RSIG website for the latest available year.
-
-Test mode calculates results for the first 10 tracts, using 1,000 simulations. It writes `excprobs_test/excprob_2020_2022.Rdata` under `NETASSESS_DIR`. Running the same test again replaces that file. The `boot` mode calculates results for all tracts, also using 1,000 simulations:
-
-```sh
-Rscript scripts/excprobs.R test 2022
-Rscript scripts/excprobs.R boot 2022
-```
-
-The full calculation can take hours. For a 2022 end year, it writes `data/excprob_2020_2022.Rdata` and saves a temporary checkpoint every 1,000 tracts. It removes the checkpoint when the calculation finishes successfully.
-
-The script caches Downscaler inputs in `data/` as `DSoutput_ozone_<year>.Rdata` and `DSoutput_PM25_<year>.Rdata`. It downloads any missing inputs. Downloads can take time and use substantial memory, even in test mode. Test mode reads each full input file before selecting the 10 test tracts.
-
-To compare a test result with a saved full result, replace the example reference path with the path to your file:
-
-```sh
-Rscript tests/test_compare_excprobs.R excprobs_test/excprob_2020_2022.Rdata /path/to/excprob_2020_2022.Rdata
-```
-
-The comparison matches results by tract ID and reports which values match. For an exact match, use the same inputs, years, and simulation count as the full result.
-
-To run the optional end-to-end test, set `EXCPROB_REFERENCE_DIR` to a folder containing the saved `excprob_2020_2022.Rdata` file and the six matching Downscaler input files for 2020, 2021, and 2022:
-
-```sh
-Rscript tests/test_probability_workflow.R
-```
-
-The test compares 10 tracts using 1,000 simulations. It stops if files are missing or results differ. It copies the inputs to a temporary folder, does not download them, and leaves the saved files and app database unchanged. It may take time and memory because it reads the full input files. If `EXCPROB_REFERENCE_DIR` is blank or unset, the test skips the comparison. To check environment-setting precedence without connecting to AQS, run:
-
-```sh
-Rscript --vanilla tests/test_refresh_settings.R
-```
-
-That check uses temporary settings files and does not connect to AQS.
-
-## Generate probability maps
-
-The `maps` stage uses [`scripts/rmapfuns.R`](scripts/rmapfuns.R). It needs the R packages `sf` and `fields`, plus a saved probability file. It does not recalculate probabilities. For example, with 2022 as the end year, it reads `data/excprob_2020_2022.Rdata`. It reuses the 2021 Census tract boundaries in `data/`, or downloads them if they are missing.
-
-With `NETASSESS_DIR` set, run this command from the repository root:
-
-```sh
-Rscript scripts/excprobs.R maps 2022
-```
-
-The script writes `ozone_prob.png`, `pm25_prob.png`, and `probLegend.png` to `www/images/`, replacing files with the same names. It also downloads 2021 Census tract boundaries and saves the processed data as `data/census_tract_shape_2020.Rdata`. The filename says `2020`, but the boundary data comes from 2021. The probability test does not check the maps. Check that new images line up with the app map before using them.
+Both commands run without refreshing the database or connecting to AQS. The optional comparison opens the saved database in read-only mode.
 
 ## How to get this application running locally
 1. Clone this repository to your local machine.
