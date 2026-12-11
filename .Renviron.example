@@ -8,7 +8,7 @@ CONNECT_ACCOUNT=""
 CONNECT_API_KEY=""
 
 # Data refresh only: AQS credentials.
-AQS_USERID=""
+AQS_USER=""
 AQS_PASSWORD=""
 AQS_DBNAME=""
 
