@@ -37,7 +37,7 @@ This repository contains the source code and other files for the NetAssess2025 R
 
 The app uses the R packages data.table, deldir, plyr, reshape2, RSQLite, sf, stringr, and shiny. `deploy.R` also needs the `rsconnect` R package and Git. To run the app, request `netassess.sqlite` from the author and place it in the repository root. You do not need AQS credentials to run the app. To run developer scripts, copy `.Renviron.example` to `.Renviron` without overwriting an existing file, then add the settings for your task. Do not commit credentials.
 
-To refresh the data, set `NETASSESS_DIR`, `AQS_USERID`, and `AQS_PASSWD`. Set `NETASSESS_DIR` to the full path of the repository root—the folder containing `global.r`, `server.r`, and `scripts/`. The refresh uses [scripts/get_aqs_data.R](scripts/get_aqs_data.R) to connect to AQS. This requires the `ROracle` R package and a working Oracle client connection. The refresh also uses data.table, DBI, plyr, RSQLite, sf, and shapefiles.
+To refresh the data, set `NETASSESS_DIR`, `AQS_USERID`, and `AQS_PASSWORD`. Set `NETASSESS_DIR` to the full path of the repository root—the folder containing `global.r`, `server.r`, and `scripts/`. The refresh uses [scripts/get_aqs_data.R](scripts/get_aqs_data.R) to connect to AQS. This requires the `ROracle` R package and a working Oracle client connection. The refresh also uses data.table, DBI, plyr, RSQLite, sf, and shapefiles.
 
 The refresh reads `~/.Renviron` first, then the project's `.Renviron` file. Project settings take precedence, even when a project setting is blank. Remove a blank project setting if you want to use the value from `~/.Renviron`.
 

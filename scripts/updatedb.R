@@ -11,7 +11,7 @@ for (env.file in c(path.expand("~/.Renviron"),".Renviron")) {
   }
 }
 aqs.dbname <- trimws(Sys.getenv("AQS_DBNAME"))
-required.env <- c("AQS_USERID","AQS_PASSWD","NETASSESS_DIR")
+required.env <- c("AQS_USERID","AQS_PASSWORD","NETASSESS_DIR")
 missing.env <- required.env[!nzchar(trimws(Sys.getenv(required.env)))]
 if (length(missing.env)) {
   stop("Set these environment variables before running the refresh: ",

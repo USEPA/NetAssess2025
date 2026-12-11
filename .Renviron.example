@@ -9,7 +9,7 @@ CONNECT_API_KEY=""
 
 # Data refresh only: AQS credentials.
 AQS_USERID=""
-AQS_PASSWD=""
+AQS_PASSWORD=""
 AQS_DBNAME=""
 
 # Data refresh and exceedance probabilities only: set working directory

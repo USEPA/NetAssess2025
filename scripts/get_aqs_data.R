@@ -1,6 +1,6 @@
 get.aqs.data <- function(sql,dbname,userid,passwd) {
   if (missing(userid)) { userid <- Sys.getenv("AQS_USERID") }
-  if (missing(passwd)) { passwd <- Sys.getenv("AQS_PASSWD") }
+  if (missing(passwd)) { passwd <- Sys.getenv("AQS_PASSWORD") }
   if (dir.exists("C:/")) {
     if (missing(dbname)) { dbname <- "aqsprod" }
     package <- "ROracle"
