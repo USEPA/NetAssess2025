@@ -14,3 +14,6 @@ AQS_DBNAME=""
 
 # Data refresh and exceedance probabilities only: set working directory
 NETASSESS_DIR=""
+
+# Optional reference-data directory for tests/test_probability_workflow.R.
+EXCPROB_REFERENCE_DIR=""
