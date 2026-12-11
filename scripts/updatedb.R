@@ -152,15 +152,10 @@ counties <- assign.county.areas(dbGetQuery(db,"SELECT * FROM counties"),
   dbGetQuery(db,"SELECT * FROM cbsas"),dbGetQuery(db,"SELECT * FROM csas"))
 dbWriteTable(db,name="counties",value=counties,row.names=FALSE,overwrite=TRUE)
 
-#######################################################################################
-## Step 2: Update census tract population information - MANUAL
-## a) Download latest census tract geographic information from the Census Bureau
-##    https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2021_Gazetteer/
-##    Extract the .zip file to the current working 'data' directory
-## b) Download latest census tract level population data from https://data.census.gov/table/
-##    Select "Census Tract" from Geography and "Decennial Census" from Surveys, then table DP1
-##    Extract the .zip file to the current working 'data' directory
-## c) Run below code to read, merge, and write the tract-level data to the database
+########################################################################################
+## Step 2: Update census tract population information
+## This step reads two Census files placed in data/ before the refresh.
+## See README.md, "How to refresh the supporting data", for download instructions.
 ########################################################################################
 update.population <- function(geo.file,pop.file,prob.file) {
   t <- read.delim(file.path(data.dir,geo.file),header=TRUE,
