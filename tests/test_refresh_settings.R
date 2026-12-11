@@ -53,5 +53,43 @@ local({
   stopifnot(identical(helper$connected.dbname,"aqsprod"))
   helper$get.aqs.data("query",userid="test",passwd="test")
   stopifnot(identical(helper$connected.dbname,"aqsprod.ncceastdb02"))
+
+  checkout <- file.path(scratch,"checkout")
+  dir.create(checkout)
+  dir.create(file.path(checkout,"scripts"))
+  dir.create(file.path(checkout,"www"))
+  stopifnot(file.copy(file.path(repo,"scripts","updatedb.R"),
+    file.path(checkout,"scripts")))
+  file.create(file.path(checkout,"scripts","excprobs.R"))
+  writeLines('stop("REFRESH_PREFLIGHT_PASSED")',
+    file.path(checkout,"scripts","get_aqs_data.R"))
+  writeLines("database before refresh",file.path(checkout,"netassess.sqlite"))
+  writeLines(c(paste0('NETASSESS_DIR="',checkout,'"'),
+    'AQS_USER="test-user"', 'AQS_PASSWORD="test-password"'),
+    file.path(checkout,".Renviron"))
+  setwd(checkout)
+  run.refresh <- function() {
+    result <- suppressWarnings(system2(file.path(R.home("bin"),"Rscript"),
+      c("--vanilla",shQuote(file.path(checkout,"scripts","updatedb.R"))),
+      stdout=TRUE,stderr=TRUE))
+    stopifnot(!is.null(attr(result,"status")),attr(result,"status") != 0,
+      identical(readLines(file.path(checkout,"netassess.sqlite")),"database before refresh"))
+    paste(result,collapse="\n")
+  }
+  stopifnot(grepl("Missing or unreadable probability file",run.refresh(),fixed=TRUE))
+  dir.create(file.path(checkout,"data"))
+  prob.file <- file.path(checkout,"data","excprob_2020_2022.Rdata")
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:10),ozone_prob=0,pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob="invalid",pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
+  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0,pm25_prob=0)
+  save(prob.out,file=prob.file)
+  stopifnot(grepl("REFRESH_PREFLIGHT_PASSED",run.refresh(),fixed=TRUE))
   cat("Refresh settings tests passed.\n")
 })

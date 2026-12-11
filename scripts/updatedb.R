@@ -27,12 +27,28 @@ if (!dir.exists(work.dir) ||
 if (!file.exists(db.file) || file.access(db.file,2) != 0) {
   stop("netassess.sqlite in NETASSESS_DIR must be writable.")
 }
+data.dir <- file.path(work.dir,"data")
+prob.file <- file.path(data.dir,"excprob_2020_2022.Rdata")
+if (!file.exists(prob.file) || dir.exists(prob.file) || file.access(prob.file,4) != 0) {
+  stop("Missing or unreadable probability file: ",prob.file,
+    ". Obtain or calculate the full probability file before refreshing.")
+}
+prob.data <- new.env(parent=emptyenv())
+load(prob.file,envir=prob.data)
+if (!exists("prob.out",envir=prob.data,inherits=FALSE) ||
+    !is.data.frame(prob.data$prob.out) ||
+    !all(c("CTFIPS","ozone_prob","pm25_prob") %in% names(prob.data$prob.out)) ||
+    !is.numeric(prob.data$prob.out$ozone_prob) ||
+    !is.numeric(prob.data$prob.out$pm25_prob) ||
+    nrow(prob.data$prob.out) <= 10) {
+  stop("Probability file must contain full results for more than 10 tracts ",
+    "with CTFIPS, ozone_prob, and pm25_prob columns: ",prob.file)
+}
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
 source(file.path(work.dir,"scripts/get_aqs_data.R"))
 library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf); library(shapefiles)
 db <- dbConnect(SQLite(),dbname="netassess.sqlite") ## Connect to SQLite database
-data.dir <- file.path(work.dir,"data")
 if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) != 0) {
   stop("Unable to access or create the data directory in NETASSESS_DIR.")
 }
@@ -157,7 +173,7 @@ dbWriteTable(db,name="counties",value=counties,row.names=FALSE,overwrite=TRUE)
 ## This step reads two Census files placed in data/ before the refresh.
 ## See README.md, "How to refresh the supporting data", for download instructions.
 ########################################################################################
-update.population <- function(geo.file,pop.file,prob.file) {
+update.population <- function(geo.file,pop.file) {
   t <- read.delim(file.path(data.dir,geo.file),header=TRUE,
     colClasses=c(rep("character",2),rep("numeric",6)))
   geo <- data.frame(CTFIPS=t$GEOID,latitude=round(t$INTPTLAT,6),
@@ -177,16 +193,11 @@ update.population <- function(geo.file,pop.file,prob.file) {
     age_60_64=as.integer(t[,16]),age_65_69=as.integer(t[,17]),age_70_74=as.integer(t[,18]),
     age_75_79=as.integer(t[,19]),age_80_84=as.integer(t[,20]),age_85_up=as.integer(t[,21]))
     tracts <- merge(geo,pop,by="CTFIPS",all=TRUE)
-  ## If Exceedance probabilities file exists, merge it in
-  if (file.exists(file.path(data.dir,prob.file))) {
-    load(file.path(data.dir,prob.file))
-    tracts <- merge(tracts,prob.out,by="CTFIPS",all=TRUE)
-  }
+  tracts <- merge(tracts,prob.data$prob.out,by="CTFIPS",all=TRUE)
   dbWriteTable(db,name="tracts",value=tracts,row.names=FALSE,overwrite=TRUE)
 }
 update.population(geo.file="2021_Gaz_tracts_national.txt",
-  pop.file="DECENNIALDP2020.DP1-Data.csv",
-  prob.file="excprob_2020_2022.Rdata")
+  pop.file="DECENNIALDP2020.DP1-Data.csv")
 
 #########################################################################
 ## Step 3: Retrieve data from AQS to update the remaining database tables
