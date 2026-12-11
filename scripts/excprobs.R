@@ -1,9 +1,9 @@
 ##############################################################################
 ## Calculate ozone and PM2.5 exceedance probabilities using Downscaler outputs
 ## Run from the repository root:
-##   Rscript excprobs.R test 2022
-##   Rscript excprobs.R boot 2022
-##   Rscript excprobs.R maps 2022
+##   Rscript scripts/excprobs.R test 2022
+##   Rscript scripts/excprobs.R boot 2022
+##   Rscript scripts/excprobs.R maps 2022
 ## Test mode runs 10 census tracts with 1000 simulations by default
 ## Boot mode runs all census tracts with 1000 simulations by default
 ##############################################################################
@@ -11,7 +11,7 @@ options(stringsAsFactors=FALSE,timeout=3600)
 args <- commandArgs(trailingOnly=TRUE)
 if (length(args) < 1 || length(args) > 2 ||
     !(args[1] %in% c("boot","test","maps"))) {
-  stop("Usage: Rscript excprobs.R boot|test|maps [end-year]")
+  stop("Usage: Rscript scripts/excprobs.R boot|test|maps [end-year]")
 }
 stage <- args[1]
 work.dir <- Sys.getenv("NETASSESS_DIR")
@@ -90,8 +90,8 @@ if (stage %in% c("boot","test")) {
   for (y in (curr.year-2):(curr.year)) {
     get.ds.output(y)
     cat("Loading Downscaler inputs for",y,"...")
-    load(file.path(work.dir,paste("DSoutput_ozone_",y,".Rdata",sep="")))
-    load(file.path(work.dir,paste("DSoutput_PM25_",y,".Rdata",sep="")))
+    load(file.path(data.dir,paste("DSoutput_ozone_",y,".Rdata",sep="")))
+    load(file.path(data.dir,paste("DSoutput_PM25_",y,".Rdata",sep="")))
     tract.ids <- rownames(ozone.pred)
     if (test.mode) { 
       tract.ids <- tract.ids[1:10]
@@ -193,7 +193,7 @@ if (stage %in% c("boot","test")) {
 if (stage == "maps") {
   ## Load packages, source mapping script
   library(fields); library(sf);
-  source("scripts/rmapfuns.r")
+  source("scripts/rmapfuns.R")
   
   ## Check to make sure exceedance probabilities file exists
   prob.file <- file.path(data.dir,paste("excprob_",curr.year-2,"_",curr.year,".Rdata",sep=""))

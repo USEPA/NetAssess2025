@@ -1,5 +1,5 @@
 ## Run from the repository root with source("deploy.R") or Rscript deploy.R.
-## Configure CONNECT_STAGING_SERVER locally and verify that its URL is staging.
+## Configure CONNECT_SERVER locally and verify that its URL is staging.
 ## local() keeps deployment variables out of the calling R session.
 local({
 library(rsconnect)
@@ -60,16 +60,16 @@ current_commit <- substr(git_commit, 1, 7)
 app_name <- get_app_name(current_branch)
 
 ## Check that this URL is the staging server before deploying.
-connect_server_url <- trimws(Sys.getenv("CONNECT_STAGING_SERVER"))
+connect_server_url <- trimws(Sys.getenv("CONNECT_SERVER"))
 if (!nzchar(connect_server_url)) {
-  stop("Set CONNECT_STAGING_SERVER to the staging Posit Connect URL.")
+  stop("Set CONNECT_SERVER to the staging Posit Connect URL.")
 }
 
-connect_account <- trimws(Sys.getenv("CONNECT_STAGING_ACCOUNT"))
+connect_account <- trimws(Sys.getenv("CONNECT_ACCOUNT"))
 if (!nzchar(connect_account)) {
   connect_account <- "dmap"
 }
-connect_api_key <- Sys.getenv("CONNECT_STAGING_API_KEY")
+connect_api_key <- Sys.getenv("CONNECT_API_KEY")
 ## Match the existing rsconnect server alias where the staging accounts are saved.
 connect_server_name <- "dmap"
 

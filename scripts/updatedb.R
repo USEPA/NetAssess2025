@@ -19,7 +19,8 @@ if (length(missing.env)) {
 }
 work.dir <- path.expand(Sys.getenv("NETASSESS_DIR"))
 db.file <- file.path(work.dir,"netassess.sqlite")
-if (!dir.exists(work.dir) || any(!file.exists(file.path(work.dir,c("excprobs.r","updatedb.r")))) ||
+if (!dir.exists(work.dir) ||
+    any(!file.exists(file.path(work.dir,c("scripts/excprobs.R","scripts/updatedb.R")))) ||
     any(!dir.exists(file.path(work.dir,c("scripts","www"))))) {
        stop("NETASSESS_DIR must point to a NetAssess2025 repository checkout.")
 }
@@ -28,7 +29,7 @@ if (!file.exists(db.file) || file.access(db.file,2) != 0) {
 }
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
-source(file.path(work.dir,"scripts/get_aqs_data.r"))
+source(file.path(work.dir,"scripts/get_aqs_data.R"))
 library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf); library(shapefiles)
 db <- dbConnect(SQLite(),dbname="netassess.sqlite") ## Connect to SQLite database
 data.dir <- file.path(work.dir,"data")

@@ -1,53 +1,43 @@
-## Check that the probability calculation still matches a saved full result.
-## The script calculates ozone and PM2.5 probabilities for 10 tracts using
-## 2020-2022 inputs and 1,000 simulations, then compares them by tract ID.
-## Testing 10 tracts is faster than a nationwide run, but does not check every
-## tract. Both pollutants must match exactly for the test to pass.
-##
-## In .Renviron, set EXCPROB_DATA_DIR to the folder containing
-## excprob_2020_2022.Rdata and the six cached DSoutput_*_v2.Rdata files
-## for ozone and PM2.5 in 2020, 2021, and 2022. Use the same inputs that
-## produced the saved result. If the setting is blank, the test is skipped.
-## The test does not download inputs or replace existing results. It writes
-## temporary files and removes them afterward. Reading the cached inputs can
-## still take time and substantial memory.
-##
+## Compare a 10-tract calculation with a saved full result.
 ## Run from the repository root: Rscript tests/test_probability_workflow.R
-## Look for "Both pollutants match exactly for 10/10 tracts" and
-## "Reference probability test passed." A difference or missing file stops
-## the test with an error.
+## Set EXCPROB_REFERENCE_DIR to a directory containing:
+##   excprob_2020_2022.Rdata
+##   DSoutput_ozone_<year>.Rdata and DSoutput_PM25_<year>.Rdata for 2020-2022
 local({
   repo <- normalizePath(".",winslash="/",mustWork=TRUE)
-  reference.dir <- trimws(Sys.getenv("EXCPROB_DATA_DIR"))
+  reference.dir <- trimws(Sys.getenv("EXCPROB_REFERENCE_DIR"))
   if (!nzchar(reference.dir)) {
-    cat("Reference probability test skipped: EXCPROB_DATA_DIR is not set.\n")
+    cat("Reference probability test skipped: EXCPROB_REFERENCE_DIR is not set.\n")
     return(invisible(NULL))
   }
   reference.dir <- normalizePath(path.expand(reference.dir),winslash="/",mustWork=TRUE)
   reference.file <- file.path(reference.dir,"excprob_2020_2022.Rdata")
   input.files <- unlist(lapply(2020:2022,function(year) {
     file.path(reference.dir,paste0(c("DSoutput_ozone_","DSoutput_PM25_"),
-      year,"_v2.Rdata"))
+      year,".Rdata"))
   }))
-  missing.files <- c(reference.file,input.files)[!file.exists(c(reference.file,input.files))]
+  required.files <- c(reference.file,input.files)
+  missing.files <- required.files[!file.exists(required.files)]
   if (length(missing.files)) {
-    stop("Reference probability test is missing files: ",paste(missing.files,collapse=", "))
+    stop("Reference probability test is missing files: ",
+      paste(missing.files,collapse=", "))
   }
 
-  ## Work in a temporary copy so the test cannot replace saved results.
   scratch <- tempfile("netassess-probability-test-")
   dir.create(scratch)
-  old.dir <- getwd()
-  on.exit({ setwd(old.dir); unlink(scratch,recursive=TRUE) },add=TRUE)
-  dir.create(file.path(scratch,"www","images"),recursive=TRUE)
-  for (file in c("excprobs.R","updatedb.R","compare_excprobs.R")) {
-    stopifnot(file.copy(file.path(repo,file),file.path(scratch,file)))
+  dir.create(file.path(scratch,"data"))
+  on.exit(unlink(scratch,recursive=TRUE),add=TRUE)
+  if (!all(file.copy(input.files,file.path(scratch,"data")))) {
+    stop("Unable to copy the cached Downscaler inputs to the temporary directory.")
   }
-  setwd(scratch)
-  Sys.setenv(EXCPROB_WORK_DIR=reference.dir)
-  Sys.unsetenv("EXCPROB_TEST_SIMULATIONS")
 
-  ## Stop and show the output if either command fails.
+  old.work.dir <- Sys.getenv("NETASSESS_DIR",unset=NA_character_)
+  on.exit({
+    if (is.na(old.work.dir)) Sys.unsetenv("NETASSESS_DIR")
+    else Sys.setenv(NETASSESS_DIR=old.work.dir)
+  },add=TRUE)
+  Sys.setenv(NETASSESS_DIR=scratch)
+
   run <- function(args) {
     output <- suppressWarnings(system2(file.path(R.home("bin"),"Rscript"),
       c("--vanilla",vapply(args,shQuote,character(1))),stdout=TRUE,stderr=TRUE))
@@ -58,10 +48,10 @@ local({
     output
   }
 
-  ## Compare 10 tracts at 1,000 simulations with the saved full result.
-  run(c("excprobs.R","test","2022"))
-  comparison <- run(c("compare_excprobs.R",
-    "data/excprobs_test/excprob_test_2020_2022.Rdata",reference.file))
+  run(c(file.path(repo,"scripts","excprobs.R"),"test","2022"))
+  test.file <- file.path(scratch,"excprobs_test","excprob_2020_2022.Rdata")
+  comparison <- run(c(file.path(repo,"tests","test_compare_excprobs.R"),
+    test.file,reference.file))
   cat(paste(comparison,collapse="\n"),"\n")
   if (!any(grepl("Both pollutants match exactly for 10/10 tracts.",
       comparison,fixed=TRUE))) {
