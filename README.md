@@ -45,9 +45,16 @@ The environment variable `AQS_DBNAME` is optional. Leave it unset or blank to ke
 
 ## How to refresh the supporting data
 
-The repository does not include `netassess.sqlite`. Request it from the app author at Wells.Benjamin@epa.gov. The refresh script, [`scripts/updatedb.R`](scripts/updatedb.R), updates an existing database; it does not create one. It gets data from AQS and Census Bureau datasets. The script explains any files you need to download manually.
+The repository does not include `netassess.sqlite`. Request it from the app author at Wells.Benjamin@epa.gov. The refresh script, [`scripts/updatedb.R`](scripts/updatedb.R), updates an existing database; it does not create one. It gets data from AQS and Census Bureau datasets.
 
-Before running the refresh, set the three required environment variables described above. Make sure `netassess.sqlite` is in the repository root (`NETASSESS_DIR`) and is writable. If you want the refreshed database to include exceedance probabilities, place `excprob_2020_2022.Rdata` in `data/`; the refresh creates that folder if it is missing. Make backup copies of `netassess.sqlite` and `www/data/sites.geojson` before you start. The refresh replaces database tables and map files.
+Before refreshing, download and extract these two Census files into `data/`. The refresh reads them directly and does not download them:
+
+- `2021_Gaz_tracts_national.txt`: get it from the [2021 Census Gazetteer directory](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2021_Gazetteer/).
+- `DECENNIALDP2020.DP1-Data.csv`: download the DP1 table from [data.census.gov](https://data.census.gov/table/). Choose **Census Tract** geography and the **Decennial Census** survey, then download and extract the file.
+
+Create the `data/` folder first if it does not exist. The refresh downloads other Census boundary files as needed.
+
+Set the three required environment variables described above. Make sure `netassess.sqlite` is in the repository root (`NETASSESS_DIR`) and is writable. If you want the refreshed database to include exceedance probabilities, place `excprob_2020_2022.Rdata` in `data/`. Make backup copies of `netassess.sqlite` and `www/data/sites.geojson` before you start. The refresh replaces database tables and map files.
 
 During the refresh, the script saves completed design-value queries in `data/temp.Rdata`. If the refresh stops before finishing, it can reuse this file when you rerun the same refresh and skip queries it already completed. You do not need to create this file yourself. Remove it before starting a different refresh.
 
