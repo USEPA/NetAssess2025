@@ -185,5 +185,9 @@ The test uses temporary files and does not contact Posit Connect.
 ## Public deployment
 `deploy.R` does not deploy to the public server. Use a separate, reviewed process for public releases. Before publishing, confirm the server, app name, data source, and credentials with the developer.
 
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
 ## Contact
 Ben Wells, US EPA (Wells.Benjamin@epa.gov)

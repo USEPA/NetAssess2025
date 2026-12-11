@@ -2,42 +2,90 @@
 title: "Ambient Air Monitoring Network Assessment Tools"
 project_id: "NetAssess2025"
 project_type: "application"
-description: "The NetAssess2025 app is meant to assist State, Local and Tribal air monitoring agencies with the 5-year Ambient Air Monitoring Network Assessments as required by 40 CFR §58.10(d)."
-
-url: "https://rconnect-public.epa.gov/NetAssess2025/"
+project_url: "https://rconnect-public.epa.gov/NetAssess2025/"
+description: |
+  An R Shiny app that helps state, local, and tribal air monitoring agencies
+  conduct the five-year ambient air monitoring network assessments required
+  by 40 CFR 58.10(d). It supports analysis of monitoring networks, population
+  served, monitor correlations and removal bias, and NAAQS exceedance
+  probabilities.
 status: "active"
 created: "2024-08-09"
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 
 owner:
   name: "Ben Wells"
   organization: "US EPA"
-  contact: "wells.benjamin@epa.gov"
+  contact: "Wells.Benjamin@epa.gov"
   github: "bentwells"
 
-maintainers: "Ben Wells"
+maintainers:
+  - "Ben Wells"
 
 repository:
   url: "https://github.com/USEPA/NetAssess2025/"
-  license: ""
+  license: "MIT"
 
 software:
-  languages: "R"
-  dependencies: ["data.table","deldir","fields","plyr","reshape2","RSQLite","sf","stringr","shiny"]
-  environment: "DMAP public and staging servers"
+  languages:
+    - "R"
+    - "JavaScript"
+  dependencies_file: ""
+  dependencies:
+    - "data.table"
+    - "deldir"
+    - "plyr"
+    - "reshape2"
+    - "RSQLite"
+    - "sf"
+    - "stringr"
+    - "shiny"
+    - "DBI"
+    - "ROracle"
+    - "shapefiles"
+    - "fields"
+    - "rsconnect"
+  environment: "R and R Shiny; RStudio can be used for development."
+  hosting: "Posit Connect"
 
 data:
-  sources: "AQS"
-  access_notes: "Uses AQS data stored in a static database file. Data refresh is done externally."
+  sources:
+    - "EPA Air Quality System (AQS)"
+    - "U.S. Census Bureau"
+    - "EPA Downscaler"
+  locations:
+    - "netassess.sqlite"
+    - "data/"
+    - "www/data/"
+  access_notes: |
+    The app database is not included in the repository; request it from the
+    app author. Refreshing the database requires direct access to AQS and
+    manually downloaded Census files. The probability calculation uses EPA
+    Downscaler data. See README.md for setup and refresh instructions.
   classification: "public"
 
 outputs:
-  files: "netassess.sqlite"
-  description: "Primary data file used in the NetAssess2025 app"
+  files:
+    - "netassess.sqlite"
+    - "www/data/sites.geojson"
+    - "data/excprob_2020_2022.Rdata"
+    - "www/images/ozone_prob.png"
+    - "www/images/pm25_prob.png"
+    - "www/images/probLegend.png"
+  description: |
+    The refresh updates the app database and site map data. The probability
+    script can calculate exceedance probabilities and generate map images.
 
 documentation:
   readme: "README.md"
-  additional_files: ""
+  additional_files: []
 
-notes: "See README.md for details"
-  
+related:
+  issues: []
+  projects:
+    - "NetAssess2020"
+    - "LADCO NetAssess"
+
+notes: |
+  The app can use an existing database without AQS credentials. The database
+  refresh and probability calculations are separate developer workflows.
