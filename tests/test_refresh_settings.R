@@ -88,7 +88,17 @@ local({
   prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob="invalid",pm25_prob=0)
   save(prob.out,file=prob.file)
   stopifnot(grepl("Probability file must contain full results",run.refresh(),fixed=TRUE))
-  prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0,pm25_prob=0)
+  for (column in c("ozone_prob","pm25_prob")) {
+    for (value in c(NA_real_,NaN,Inf,-Inf,-0.01,1.01)) {
+      prob.out <- data.frame(CTFIPS=as.character(1:11),ozone_prob=0,pm25_prob=0)
+      prob.out[[column]][5] <- value
+      save(prob.out,file=prob.file)
+      stopifnot(grepl(paste0("Invalid probabilities in ",column),
+        run.refresh(),fixed=TRUE))
+    }
+  }
+  prob.out <- data.frame(CTFIPS=as.character(1:11),
+    ozone_prob=rep(c(0,1),length.out=11),pm25_prob=rep(c(1,0),length.out=11))
   save(prob.out,file=prob.file)
   stopifnot(grepl("REFRESH_PREFLIGHT_PASSED",run.refresh(),fixed=TRUE))
   cat("Refresh settings tests passed.\n")

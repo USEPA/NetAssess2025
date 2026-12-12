@@ -49,7 +49,7 @@ The app uses ozone and PM2.5 exceedance probabilities for Census tracts. The pro
 
 You do not need to run the probability script just to use an existing app database and its map images. To refresh the database, you need a full `excprob_2020_2022.Rdata` file: ask Ben for one or calculate it yourself as described below. Place the file in `data/` before running the database refresh. The test calculation covers only 10 tracts and cannot be used for the refresh. The probability calculation does not update the database; the refresh script does that separately. The map images are also generated separately from the saved probability file.
 
-Before changing the database, the refresh checks that the file has the required columns and more than 10 tracts. This rejects the standard test output, but does not verify that the file covers every tract.
+Before changing the database, the refresh checks that the file has the required columns, more than 10 tracts, and finite probabilities between 0 and 1. This rejects the standard test output, but does not verify that the file covers every tract.
 
 The current database refresh looks specifically for `excprob_2020_2022.Rdata`. A calculation for a different three-year period produces a different filename and will not automatically be included in the refresh. The app's probability map legend also labels the period as 2020-2022.
 

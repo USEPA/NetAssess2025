@@ -44,6 +44,12 @@ if (!exists("prob.out",envir=prob.data,inherits=FALSE) ||
   stop("Probability file must contain full results for more than 10 tracts ",
     "with CTFIPS, ozone_prob, and pm25_prob columns: ",prob.file)
 }
+for (column in c("ozone_prob","pm25_prob")) {
+  values <- prob.data$prob.out[[column]]
+  if (any(!is.finite(values)) || any(values < 0 | values > 1)) {
+    stop("Invalid probabilities in ",column,": ",prob.file)
+  }
+}
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
 source(file.path(work.dir,"scripts/get_aqs_data.R"))
