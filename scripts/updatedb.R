@@ -53,6 +53,12 @@ if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) 
   stop("Unable to access or create the data directory in NETASSESS_DIR.")
 }
 
+## Add a timestamp so progress messages show when each step happened.
+log.progress <- function(...) {
+  cat(format(Sys.time(),"%Y-%m-%d %H:%M:%S"),"|",...,"\n")
+  flush(stdout())
+}
+
 ###########################################################################
 ## Step 1: Update Geography Tables using latest available Census data
 ## type = one of "nation", "state", "county", "cbsa", or "csa"
@@ -347,7 +353,7 @@ for (p in curr.psid) {
   if (ds.table == "daily_summaries") {
     temp[[i]] <- ddply(temp[[i]],c("pollutant","key","sample_date"),summarize,value=max(value))
   }
-  cat(std$naaqs[1],"\n")
+  log.progress(std$naaqs[1])
 }
 daily <- subset(as.data.frame(rbindlist(temp)),key %in% sites$key)
 dbWriteTable(db,name="daily",value=daily,row.names=FALSE,overwrite=TRUE)
@@ -423,7 +429,7 @@ for (p in curr.psid) {
   if (ans.table != "annual_summaries") { 
     temp[[i]] <- temp[[i]][,c("pollutant","key","year","value","valid")] 
   }
-  cat(p,poll,std,"\n")
+  log.progress(p,poll,std)
 }
 annual <- subset(as.data.frame(rbindlist(temp)),key %in% sites$key)
 dbWriteTable(db,name="annual",value=annual,row.names=FALSE,overwrite=TRUE)
@@ -482,7 +488,7 @@ for (p in curr.psid) {
   dvs[[i]]$value <- as.numeric(dvs[[i]]$value)
   ## Save queries that have completed
   save(dvs,file=temp.file)
-  cat(p,view.name[i],as.character(round(Sys.time())),"\n")
+  log.progress(p,view.name[i])
 }
 dvs$co1 <- ddply(dvs$co1,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])
 dvs$co8 <- ddply(dvs$co8,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])

@@ -64,6 +64,18 @@ Rscript scripts/excprobs.R test 2022
 Rscript scripts/excprobs.R boot 2022
 ```
 
+To capture test output and errors in `excprobs_test.log`, use the command for your shell. This overwrites any existing log. Progress messages include timestamps.
+
+```csh
+Rscript scripts/excprobs.R test 2022 >&! excprobs_test.log
+```
+
+In bash or sh, use:
+
+```sh
+Rscript scripts/excprobs.R test 2022 > excprobs_test.log 2>&1
+```
+
 The full calculation can take hours. For a 2022 end year, it writes `data/excprob_2020_2022.Rdata` and saves a temporary checkpoint every 1,000 tracts. It removes the checkpoint when the calculation finishes successfully.
 
 The script caches Downscaler inputs in `data/` as `DSoutput_ozone_<year>.Rdata` and `DSoutput_PM25_<year>.Rdata`. It downloads any missing inputs. Downloads can take time and use substantial memory, even in test mode. Test mode reads each full input file before selecting the 10 test tracts.
@@ -78,13 +90,7 @@ Rscript tests/test_compare_excprobs.R excprobs_test/excprob_2020_2022.Rdata /pat
 
 The comparison matches results by tract ID and reports which values match. For an exact match, use the same inputs, years, and simulation count as the full result.
 
-To run the optional end-to-end test, set `EXCPROB_REFERENCE_DIR` to a folder containing the saved `excprob_2020_2022.Rdata` file and the six matching Downscaler input files for 2020, 2021, and 2022:
-
-```sh
-Rscript tests/test_probability_workflow.R
-```
-
-The test compares 10 tracts using 1,000 simulations. It stops if files are missing or results differ. It copies the inputs to a temporary folder, does not download them, and leaves the saved files and app database unchanged. It may take time and memory because it reads the full input files. If `EXCPROB_REFERENCE_DIR` is blank or unset, the test skips the comparison. To check environment-setting precedence without connecting to AQS, run:
+To check environment-setting precedence without connecting to AQS, run:
 
 ```sh
 Rscript --vanilla tests/test_refresh_settings.R
@@ -125,6 +131,18 @@ Run the refresh from the repository root:
 
 ```sh
 Rscript scripts/updatedb.R
+```
+
+To capture output and errors in `updatedb.log`, use the command for your shell. This overwrites any existing log.
+
+```csh
+Rscript scripts/updatedb.R >&! updatedb.log
+```
+
+In bash or sh, use:
+
+```sh
+Rscript scripts/updatedb.R > updatedb.log 2>&1
 ```
 
 ### Optional: Test county geography assignments
