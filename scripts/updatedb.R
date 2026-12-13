@@ -574,3 +574,4 @@ createSites()
 
 ## Disconnect from the netassess.sqlite database
 dbDisconnect(db)
+log.progress("Database refresh completed successfully.")

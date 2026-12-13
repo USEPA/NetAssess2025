@@ -145,6 +145,10 @@ In bash or sh, use:
 Rscript scripts/updatedb.R > updatedb.log 2>&1
 ```
 
+After all refresh steps and the database disconnect succeed, the log ends with
+the timestamped message `Database refresh completed successfully.` An absent
+message means the log does not confirm completion.
+
 ### Optional: Test county geography assignments
 
 The refresh assigns counties to metropolitan and combined statistical areas (CBSAs and CSAs), which the app uses for geographic information. If you are changing the refresh code, you can run this test to check that it handles tricky boundary shapes and rejects ambiguous or invalid areas. The test uses example shapes; it does not check every real county.

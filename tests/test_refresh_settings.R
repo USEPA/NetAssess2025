@@ -101,5 +101,25 @@ local({
     ozone_prob=rep(c(0,1),length.out=11),pm25_prob=rep(c(1,0),length.out=11))
   save(prob.out,file=prob.file)
   stopifnot(grepl("REFRESH_PREFLIGHT_PASSED",run.refresh(),fixed=TRUE))
+
+  refresh.end <- tail(expressions,3)
+  logger.index <- which(vapply(expressions,function(expr) {
+    is.call(expr) && identical(expr[[1]],as.name("<-")) &&
+      identical(expr[[2]],as.name("log.progress"))
+  },logical(1)))
+  end.env <- new.env(parent=globalenv())
+  eval(expressions[[logger.index]],envir=end.env)
+  end.env$db <- NULL
+  end.env$createSites <- function() NULL
+  end.env$dbDisconnect <- function(db) TRUE
+  run.end <- function() capture.output(tryCatch({
+    for (expr in refresh.end) eval(expr,envir=end.env)
+  },error=function(e) cat("ERROR:",conditionMessage(e),"\n")))
+  stopifnot(any(grepl("Database refresh completed successfully.",run.end(),fixed=TRUE)))
+  end.env$createSites <- function() stop("site output failed")
+  stopifnot(!any(grepl("Database refresh completed successfully.",run.end(),fixed=TRUE)))
+  end.env$createSites <- function() NULL
+  end.env$dbDisconnect <- function(db) stop("disconnect failed")
+  stopifnot(!any(grepl("Database refresh completed successfully.",run.end(),fixed=TRUE)))
   cat("Refresh settings tests passed.\n")
 })
