@@ -1,9 +1,9 @@
 ##############################################################################
 ## Calculate ozone and PM2.5 exceedance probabilities using Downscaler outputs
 ## Run from the repository root:
-##   Rscript excprobs.R test 2022
-##   Rscript excprobs.R boot 2022
-##   Rscript excprobs.R maps 2022
+##   Rscript scripts/excprobs.R test 2022
+##   Rscript scripts/excprobs.R boot 2022
+##   Rscript scripts/excprobs.R maps 2022
 ## Test mode runs 10 census tracts with 1000 simulations by default
 ## Boot mode runs all census tracts with 1000 simulations by default
 ##############################################################################
@@ -11,12 +11,21 @@ options(stringsAsFactors=FALSE,timeout=3600)
 args <- commandArgs(trailingOnly=TRUE)
 if (length(args) < 1 || length(args) > 2 ||
     !(args[1] %in% c("boot","test","maps"))) {
-  stop("Usage: Rscript excprobs.R boot|test|maps [end-year]")
+  stop("Usage: Rscript scripts/excprobs.R boot|test|maps [end-year]")
 }
 stage <- args[1]
 work.dir <- Sys.getenv("NETASSESS_DIR")
 data.dir <- file.path(work.dir,"data")
 setwd(work.dir)
+if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) != 0) {
+  stop("Unable to access or create the data directory in NETASSESS_DIR.")
+}
+
+## Add a timestamp so progress messages show when each step happened.
+log.progress <- function(...) {
+  cat(format(Sys.time(),"%Y-%m-%d %H:%M:%S"),"|",...,"\n")
+  flush(stdout())
+}
 
 ## Get year of most recent Downscaler run from EPA website
 get.latest.year <- function() {
@@ -89,9 +98,9 @@ if (stage %in% c("boot","test")) {
   
   for (y in (curr.year-2):(curr.year)) {
     get.ds.output(y)
-    cat("Loading Downscaler inputs for",y,"...")
-    load(file.path(work.dir,paste("DSoutput_ozone_",y,".Rdata",sep="")))
-    load(file.path(work.dir,paste("DSoutput_PM25_",y,".Rdata",sep="")))
+    log.progress("Loading Downscaler inputs for",y,"...")
+    load(file.path(data.dir,paste("DSoutput_ozone_",y,".Rdata",sep="")))
+    load(file.path(data.dir,paste("DSoutput_PM25_",y,".Rdata",sep="")))
     tract.ids <- rownames(ozone.pred)
     if (test.mode) { 
       tract.ids <- tract.ids[1:10]
@@ -105,7 +114,7 @@ if (stage %in% c("boot","test")) {
     assign(paste("pm25.pred",y,sep="."),pm25.pred)
     assign(paste("pm25.stderr",y,sep="."),pm25.stderr)
     rm(ozone.pred,pm25.pred,ozone.stderr,pm25.stderr)
-    cat("Done. \n"); gc(); 
+    log.progress("Done loading Downscaler inputs for",y); gc();
   }
   
   set.seed(8675309)
@@ -181,19 +190,19 @@ if (stage %in% c("boot","test")) {
     prob.out$pm25_prob[i] <- sum(pm25.annual >= 9.05 | pm25.daily >= 35.5)/n.simulations
     if (i %% 1000 == 0) {
       save(prob.out,file=temp.file)
-      cat(i,"Census Tracts complete.",as.character(round(Sys.time())),"\n") 
+      log.progress(i,"Census Tracts complete.")
     }
   }
   save(prob.out,file=output.file)
   if (file.exists(temp.file)) { unlink(temp.file) }
-  cat("Saved probability data to",output.file,"\n")
+  log.progress("Saved probability data to",output.file)
 }
 
 ## Create maps of the census tract probabilities for ozone and PM2.5
 if (stage == "maps") {
   ## Load packages, source mapping script
   library(fields); library(sf);
-  source("scripts/rmapfuns.r")
+  source("scripts/rmapfuns.R")
   
   ## Check to make sure exceedance probabilities file exists
   prob.file <- file.path(data.dir,paste("excprob_",curr.year-2,"_",curr.year,".Rdata",sep=""))
@@ -210,7 +219,7 @@ if (stage == "maps") {
     shape.files <- file.path(work.dir,"data",paste(shape.name,c(".shp",".shx",".dbf"),sep=""))
     if (!all(file.exists(shape.files))) {
       if (!file.exists(shape.zip)) {
-        download.file(paste("https://www2.census.gov/geo/tiger/GENZ2021/shp/",shape.name,".zip"),destfile=shape.zip)
+        download.file(paste0("https://www2.census.gov/geo/tiger/GENZ2021/shp/",shape.name,".zip"),destfile=shape.zip)
       }
       unzip(shape.zip,exdir=data.dir)
     }
@@ -264,5 +273,5 @@ if (stage == "maps") {
     axes=FALSE,col=tim.colors(16)[4:13])
   axis(side=1,at=seq(0,10,2),labels=paste(seq(0,100,20),"%",sep=""))
   box(); dev.off();
-  cat("Saved probability maps to",map.dir,"\n")
+  log.progress("Saved probability maps to",map.dir)
 }

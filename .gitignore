@@ -1,8 +1,12 @@
 # Local refresh inputs
 /data/
 
+# Generated probability test results
+/excprobs_test/
+
 # Local SQLite databases
 *.sqlite
+*.sqlite-journal
 
 # Primary data file
 netassess.zip

@@ -11,7 +11,7 @@ for (env.file in c(path.expand("~/.Renviron"),".Renviron")) {
   }
 }
 aqs.dbname <- trimws(Sys.getenv("AQS_DBNAME"))
-required.env <- c("AQS_USERID","AQS_PASSWD","NETASSESS_DIR")
+required.env <- c("AQS_USER","AQS_PASSWORD","NETASSESS_DIR")
 missing.env <- required.env[!nzchar(trimws(Sys.getenv(required.env)))]
 if (length(missing.env)) {
   stop("Set these environment variables before running the refresh: ",
@@ -19,21 +19,50 @@ if (length(missing.env)) {
 }
 work.dir <- path.expand(Sys.getenv("NETASSESS_DIR"))
 db.file <- file.path(work.dir,"netassess.sqlite")
-if (!dir.exists(work.dir) || any(!file.exists(file.path(work.dir,c("excprobs.r","updatedb.r")))) ||
+if (!dir.exists(work.dir) ||
+    any(!file.exists(file.path(work.dir,c("scripts/excprobs.R","scripts/updatedb.R")))) ||
     any(!dir.exists(file.path(work.dir,c("scripts","www"))))) {
        stop("NETASSESS_DIR must point to a NetAssess2025 repository checkout.")
 }
 if (!file.exists(db.file) || file.access(db.file,2) != 0) {
   stop("netassess.sqlite in NETASSESS_DIR must be writable.")
 }
+data.dir <- file.path(work.dir,"data")
+prob.file <- file.path(data.dir,"excprob_2020_2022.Rdata")
+if (!file.exists(prob.file) || dir.exists(prob.file) || file.access(prob.file,4) != 0) {
+  stop("Missing or unreadable probability file: ",prob.file,
+    ". Obtain or calculate the full probability file before refreshing.")
+}
+prob.data <- new.env(parent=emptyenv())
+load(prob.file,envir=prob.data)
+if (!exists("prob.out",envir=prob.data,inherits=FALSE) ||
+    !is.data.frame(prob.data$prob.out) ||
+    !all(c("CTFIPS","ozone_prob","pm25_prob") %in% names(prob.data$prob.out)) ||
+    !is.numeric(prob.data$prob.out$ozone_prob) ||
+    !is.numeric(prob.data$prob.out$pm25_prob) ||
+    nrow(prob.data$prob.out) <= 10) {
+  stop("Probability file must contain full results for more than 10 tracts ",
+    "with CTFIPS, ozone_prob, and pm25_prob columns: ",prob.file)
+}
+for (column in c("ozone_prob","pm25_prob")) {
+  values <- prob.data$prob.out[[column]]
+  if (any(!is.finite(values)) || any(values < 0 | values > 1)) {
+    stop("Invalid probabilities in ",column,": ",prob.file)
+  }
+}
 setwd(work.dir)
 options(stringsAsFactors=FALSE)
-source(file.path(work.dir,"scripts/get_aqs_data.r"))
+source(file.path(work.dir,"scripts/get_aqs_data.R"))
 library(data.table); library(DBI); library(plyr); library(RSQLite); library(sf); library(shapefiles)
 db <- dbConnect(SQLite(),dbname="netassess.sqlite") ## Connect to SQLite database
-data.dir <- file.path(work.dir,"data")
 if ((!dir.exists(data.dir) && !dir.create(data.dir)) || file.access(data.dir,2) != 0) {
   stop("Unable to access or create the data directory in NETASSESS_DIR.")
+}
+
+## Add a timestamp so progress messages show when each step happened.
+log.progress <- function(...) {
+  cat(format(Sys.time(),"%Y-%m-%d %H:%M:%S"),"|",...,"\n")
+  flush(stdout())
 }
 
 ###########################################################################
@@ -151,17 +180,12 @@ counties <- assign.county.areas(dbGetQuery(db,"SELECT * FROM counties"),
   dbGetQuery(db,"SELECT * FROM cbsas"),dbGetQuery(db,"SELECT * FROM csas"))
 dbWriteTable(db,name="counties",value=counties,row.names=FALSE,overwrite=TRUE)
 
-#######################################################################################
-## Step 2: Update census tract population information - MANUAL
-## a) Download latest census tract geographic information from the Census Bureau
-##    https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2021_Gazetteer/
-##    Extract the .zip file to the current working 'data' directory
-## b) Download latest census tract level population data from https://data.census.gov/table/
-##    Select "Census Tract" from Geography and "Decennial Census" from Surveys, then table DP1
-##    Extract the .zip file to the current working 'data' directory
-## c) Run below code to read, merge, and write the tract-level data to the database
 ########################################################################################
-update.population <- function(geo.file,pop.file,prob.file) {
+## Step 2: Update census tract population information
+## This step reads two Census files placed in data/ before the refresh.
+## See README.md, "How to refresh the supporting data", for download instructions.
+########################################################################################
+update.population <- function(geo.file,pop.file) {
   t <- read.delim(file.path(data.dir,geo.file),header=TRUE,
     colClasses=c(rep("character",2),rep("numeric",6)))
   geo <- data.frame(CTFIPS=t$GEOID,latitude=round(t$INTPTLAT,6),
@@ -181,16 +205,11 @@ update.population <- function(geo.file,pop.file,prob.file) {
     age_60_64=as.integer(t[,16]),age_65_69=as.integer(t[,17]),age_70_74=as.integer(t[,18]),
     age_75_79=as.integer(t[,19]),age_80_84=as.integer(t[,20]),age_85_up=as.integer(t[,21]))
     tracts <- merge(geo,pop,by="CTFIPS",all=TRUE)
-  ## If Exceedance probabilities file exists, merge it in
-  if (file.exists(file.path(data.dir,prob.file))) {
-    load(file.path(data.dir,prob.file))
-    tracts <- merge(tracts,prob.out,by="CTFIPS",all=TRUE)
-  }
+  tracts <- merge(tracts,prob.data$prob.out,by="CTFIPS",all=TRUE)
   dbWriteTable(db,name="tracts",value=tracts,row.names=FALSE,overwrite=TRUE)
 }
 update.population(geo.file="2021_Gaz_tracts_national.txt",
-  pop.file="DECENNIALDP2020.DP1-Data.csv",
-  prob.file="excprob_2020_2022.Rdata")
+  pop.file="DECENNIALDP2020.DP1-Data.csv")
 
 #########################################################################
 ## Step 3: Retrieve data from AQS to update the remaining database tables
@@ -340,7 +359,7 @@ for (p in curr.psid) {
   if (ds.table == "daily_summaries") {
     temp[[i]] <- ddply(temp[[i]],c("pollutant","key","sample_date"),summarize,value=max(value))
   }
-  cat(std$naaqs[1],"\n")
+  log.progress(std$naaqs[1])
 }
 daily <- subset(as.data.frame(rbindlist(temp)),key %in% sites$key)
 dbWriteTable(db,name="daily",value=daily,row.names=FALSE,overwrite=TRUE)
@@ -416,7 +435,7 @@ for (p in curr.psid) {
   if (ans.table != "annual_summaries") { 
     temp[[i]] <- temp[[i]][,c("pollutant","key","year","value","valid")] 
   }
-  cat(p,poll,std,"\n")
+  log.progress(p,poll,std)
 }
 annual <- subset(as.data.frame(rbindlist(temp)),key %in% sites$key)
 dbWriteTable(db,name="annual",value=annual,row.names=FALSE,overwrite=TRUE)
@@ -475,7 +494,7 @@ for (p in curr.psid) {
   dvs[[i]]$value <- as.numeric(dvs[[i]]$value)
   ## Save queries that have completed
   save(dvs,file=temp.file)
-  cat(p,view.name[i],as.character(round(Sys.time())),"\n")
+  log.progress(p,view.name[i])
 }
 dvs$co1 <- ddply(dvs$co1,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])
 dvs$co8 <- ddply(dvs$co8,c("pollutant","key","year"),summarize,value=max.na(value),valid=valid[1])
@@ -555,3 +574,4 @@ createSites()
 
 ## Disconnect from the netassess.sqlite database
 dbDisconnect(db)
+log.progress("Database refresh completed successfully.")
